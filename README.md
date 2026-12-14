@@ -2,23 +2,28 @@
 
 # Cassandra
 
-**She spoke truly and no one checked.**
-**Cassandra remembers the tool calls that already failed you.**
+<img src="docs/media/mark.svg" width="56" alt="">
+
+**Catch a failing call before Claude repeats it.**
+
+[Install](#install) · [Documentation](https://araneadev.github.io/cassandra/) · [Tool page](https://aranea.dev/tools/cassandra)
 
 [![Release](https://img.shields.io/github/v/release/AraneaDev/cassandra?label=release&include_prereleases)](https://github.com/AraneaDev/cassandra/releases)
 [![Tool page](https://img.shields.io/badge/tool%20page-aranea.dev-0b7285)](https://aranea.dev/tools/cassandra)
+[![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/cassandra/ci.yml?label=CI)](https://github.com/AraneaDev/cassandra/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-759%20passing-2b8a3e)](test/)
 [![License](https://img.shields.io/github/license/AraneaDev/cassandra?label=license&color=yellow)](./LICENSE)
+[![Language](https://img.shields.io/github/languages/top/AraneaDev/cassandra)](https://github.com/AraneaDev/cassandra)
+[![Last commit](https://img.shields.io/github/last-commit/AraneaDev/cassandra?label=last%20commit)](https://github.com/AraneaDev/cassandra/commits/main)
+[![Platform](https://img.shields.io/badge/tested%20on-Linux%20%7C%20macOS-364fc7)](https://github.com/AraneaDev/cassandra/actions/workflows/ci.yml)
+[![Conventional Commits](https://img.shields.io/badge/commits-conventional-fe5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
+[![Status](https://img.shields.io/badge/status-pre--release-orange)](#install)
 
 </div>
 
-Cassandra is a Claude Code plugin that remembers failed Bash and MCP calls per project.
-When an agent repeats a call and the workspace still looks the same, Cassandra shows the
-previous error. The agent can run the call anyway.
+Cassandra remembers failed tool calls in Claude Code. When a call looks likely to fail again, the warning shows what went wrong so you can decide whether to retry.
 
-Say a billing test failed yesterday. Today a new session runs the same test. Cassandra
-can show the rounding error and which files changed the last time the test started passing.
-
-![Cassandra showing the billing test warning and an expanded lint failure in the acme-api demo project](docs/images/pane.svg)
+![A billing test warning and an expanded lint failure](docs/images/pane.svg)
 
 ## Install
 
@@ -31,33 +36,12 @@ claude plugin install cassandra@aranea
 ```
 <!-- aranea-install:end -->
 
-Cassandra is in **pre-release**. On Claude Code builds that load plugin mods, it works
-from the first session without Bun. Older builds need [Bun](https://bun.sh/) 1.1 or later
-on `PATH` to build the hook binary during the first session. Hooks start in the second.
+Pre-release. Claude Code builds with plugin mods work from the first session. Older builds need Bun 1.1+ to build the hook binary. Hooks start in the second session.
 
-## Inspect a failure
+## Investigate a failure
 
-Type `/cassandra` in an interactive session with mods. Press **2** to see which calls
-would warn now, select one with the arrow keys and press **Enter** to see why it failed.
-Press **r** to review a retest. It runs only after you confirm the exact call.
+Open `/cassandra` and press **2** to see calls that would trigger a warning now. Select a failure, compare the workspace with its earlier state and review the command before confirming a retest.
 
-For a text report, use `/cassandra:report`. The report and shell CLI always need Bun.
+[Warning checks](docs/warnings.md) · [Local storage and redaction](docs/storage.md)
 
-Records stay on your machine and can include tool input and output. Cassandra redacts
-recognised secrets, but unfamiliar formats can survive. It never reads your prompts.
-
-## Documentation
-
-- [Using Cassandra](docs/usage.md) covers shortcuts, retests, reports and warning statistics.
-- [How warnings work](docs/warnings.md) explains matching, briefings, fix notes and agent tools.
-- [Local data](docs/storage.md) covers retention, redaction and file permissions.
-- [Development](docs/development.md) covers tests, both plugin implementations and benchmarks.
-
-## License
-
-MIT.
-
----
-
-Built by [Tim Schipper](https://tim-schipper.nl/en) and released as open source under
-[aranea.dev](https://aranea.dev).
+[License](LICENSE) · [Changelog](CHANGELOG.md)

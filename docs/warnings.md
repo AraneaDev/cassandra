@@ -60,7 +60,7 @@ The mtime walk is bounded at depth 6 and 5000 entries, so a tree exceeding eithe
 yield a stamp covering only part of it. Measured across 71 real repositories on the
 development machine, zero project directories actually truncated. The only tree that did
 was a `node_modules` directory. The full numbers are in
-[`freshness-baseline.md`](freshness-baseline.md).
+[`freshness-baseline.md`](https://github.com/AraneaDev/cassandra/blob/main/docs/freshness-baseline.md).
 
 ## Fix notes
 
