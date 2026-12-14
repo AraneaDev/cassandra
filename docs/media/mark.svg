@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>Cassandra · 警</title>
+  <rect width="64" height="64" rx="8" fill="#08090b"/>
+  <path d="M5 10H33M12 5V15M25 5V15M12 16L5 27M11 19H30L28 32H24M11 25H20V31H11ZM43 5L35 20M40 14H59M53 15Q50 28 34 32M39 17Q45 28 60 32M21 36H42M5 41H59M15 46H49M15 51H49M16 56H48V61H16Z" fill="none" stroke="#3bff9e" stroke-width="4" stroke-linejoin="miter"/>
+  <circle cx="56" cy="8" r="3" fill="#957aff"/>
+</svg>
