@@ -15,7 +15,54 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' }}
 
 jobs:
+  # Only nonempty pull requests confined to the listed docs paths qualify.
+  # Both sides of a rename count. Pushes and release evidence stay unchanged.
+  docs-scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - name: Keep full checks outside pull requests
+        if: github.event_name != 'pull_request'
+        run: echo "Full checks requested."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check every path in the proposed merge
+        id: classify
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          paths=$(mktemp)
+          trap 'rm -f "$paths"' EXIT
+          git diff --no-ext-diff --no-textconv --name-only --no-renames -z HEAD^1 HEAD > "$paths"
+          [[ -s "$paths" ]] || exit 0
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              website/.vitepress/* | website/public/* | docs/*.md | docs/images/* | README.md) ;;
+              *) exit 0 ;;
+            esac
+          done < "$paths"
+          echo "docs_only=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.classify.outputs.docs_only == 'true'
+        with:
+          node-version: '24'
+      - name: Build and verify the documentation
+        if: steps.classify.outputs.docs_only == 'true'
+        run: |
+          npm --prefix website ci --ignore-scripts
+          npm --prefix website run build
+          npm --prefix website run check --if-present
+
   test:
+    needs: docs-scope
+    if: ${{ !cancelled() }}
     # Linux and macOS both run the suite. Cassandra shells out to git for the
     # freshness stamp and walks the filesystem for the fallback, so what bites
     # here is platform behaviour rather than Bun: git's porcelain output, mtime
@@ -26,16 +73,24 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ needs.docs-scope.outputs.docs_only == 'true' && 'ubuntu-latest' || matrix.os }}
     timeout-minutes: 5
     steps:
+      - name: Require a successful documentation check or classification
+        env:
+          RESULT: ${{ needs.docs-scope.result }}
+        shell: bash
+        run: test "$RESULT" = success
       - uses: actions/checkout@v7
+        if: needs.docs-scope.outputs.docs_only != 'true'
 
       - uses: oven-sh/setup-bun@v2
+        if: needs.docs-scope.outputs.docs_only != 'true'
         with:
           bun-version: latest
 
       - name: Report the platform
+        if: needs.docs-scope.outputs.docs_only != 'true'
         # Recorded on every run because the probe reads `git status --porcelain`
         # and file mtimes. When a test fails on one platform only, the git
         # version and the filesystem are the first things to read.
@@ -45,12 +100,15 @@ jobs:
           echo "bun:    $(bun --version)"
 
       - name: Install
+        if: needs.docs-scope.outputs.docs_only != 'true'
         run: bun install --frozen-lockfile
 
       - name: Typecheck
+        if: needs.docs-scope.outputs.docs_only != 'true'
         run: bun run typecheck
 
       - name: Test
+        if: needs.docs-scope.outputs.docs_only != 'true'
         # `bun run test` rather than `bun test`: the script generates the
         # captured payload fixtures first, and they are gitignored.
         run: bun run test
@@ -104,6 +162,8 @@ jobs:
         run: shellcheck -s sh -S style hooks/scripts/*.sh
 
   probe:
+    needs: docs-scope
+    if: ${{ !cancelled() && needs.docs-scope.outputs.docs_only != 'true' }}
     # The freshness probe decides whether Cassandra speaks at all, and a
     # regression in it is silent either way: it starts warning after the
     # workspace moved, or it goes quiet forever and nobody notices a plugin
