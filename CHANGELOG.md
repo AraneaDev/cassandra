@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0](https://github.com/AraneaDev/cassandra/compare/v0.0.33...v1.0.0) (2026-12-15)
+
+
+### Fixes
+
+* build the classic hook on Bun 1.1.0 for the first stable release ([#95](https://github.com/AraneaDev/cassandra/issues/95)) ([b5a19ab](https://github.com/AraneaDev/cassandra/commit/b5a19abb9f26882c2da6b982037f32a21c19cd21))
+
 ## [0.0.33](https://github.com/AraneaDev/cassandra/compare/v0.0.32...v0.0.33) (2026-11-01)
 
 
