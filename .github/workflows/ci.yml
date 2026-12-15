@@ -208,7 +208,21 @@ jobs:
         # `bin/` is gitignored: the compiled hook is around 90MB and is built on
         # first use. Building it here is what makes the existence check below
         # meaningful, and it fails the run if the entrypoint stops compiling.
-        run: bun run build:hook
+        run: |
+          bun run build:hook
+          test -x bin/cassandra-hook
+
+      - name: Set up the oldest supported Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.1.0'
+
+      - name: Verify the classic hook on Bun 1.1.0
+        run: |
+          mv bin/cassandra-hook "$RUNNER_TEMP/cassandra-hook-latest"
+          bun run scripts/build-hook.ts
+          test -x bin/cassandra-hook
+          echo '{}' | bin/cassandra-hook
 
       - name: Hook commands point at files that exist
         # Guards the failure mode a rename introduces: hooks.json still parses
