@@ -9,6 +9,23 @@ claude plugin marketplace add https://github.com/AraneaDev/aranea-marketplace
 claude plugin install cassandra@aranea
 ```
 
-Cassandra is in **pre-release**. On Claude Code builds that load plugin mods, it works
-from the first session without Bun. Older builds need [Bun](https://bun.sh/) 1.1 or later
-on `PATH` to build the hook binary during the first session. Hooks start in the second.
+Start a new Claude Code session. If your client loads plugin mods, type
+`/cassandra` to open the pane. This path works immediately without Bun.
+
+On clients without mods, install [Bun](https://bun.sh/) 1.1 or later and make
+sure `bun --version` works in the terminal where you start Claude Code.
+Cassandra builds the classic hook in the background during the first session.
+Start a second session once the build finishes. Use `/cassandra:report` for a
+text report. The report requires Bun even when the pane works without it.
+
+## Update from 0.x
+
+Update in place to keep the [local records](storage.md) for each project.
+
+```sh
+claude plugin marketplace update aranea
+claude plugin update cassandra@aranea
+```
+
+Restart Claude Code. On the classic path, let the new version build its own
+hook before starting the next session.

@@ -6,21 +6,20 @@
  * binary skips that. The artefact is around 90MB, so it is gitignored and built on
  * first use rather than committed.
  */
-import { mkdirSync } from 'node:fs'
+import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = join(import.meta.dir, '..')
 mkdirSync(join(root, 'bin'), { recursive: true })
 
-const result = await Bun.build({
-  entrypoints: [join(root, 'src', 'hook.ts')],
-  outdir: join(root, 'bin'),
-  target: 'bun',
-  compile: { outfile: join(root, 'bin', 'cassandra-hook') },
+// Bun 1.1.0 silently ignores Bun.build's compile option and emits hook.js.
+// The CLI supports standalone executables on that version too.
+const outfile = join(root, 'bin', 'cassandra-hook')
+const result = Bun.spawnSync({
+  cmd: [process.execPath, 'build', '--compile', join(root, 'src', 'hook.ts'), '--outfile', outfile],
+  stdout: 'inherit',
+  stderr: 'inherit',
 })
-
-if (!result.success) {
-  for (const log of result.logs) console.error(log)
-  process.exit(1)
-}
+if (!result.success) process.exit(1)
+chmodSync(outfile, 0o755)
 console.error('built bin/cassandra-hook')
