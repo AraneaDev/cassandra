@@ -5,7 +5,7 @@ import { fileURLToPath, URL } from 'node:url'
 
 const docs = fileURLToPath(new URL('../../docs/', import.meta.url))
 const repository = 'https://github.com/AraneaDev/cassandra'
-const base = '/cassandra/'
+const base = '/'
 const logo = 'data:image/svg+xml,' + encodeURIComponent(readFileSync(resolve(docs, 'media/mark.svg'), 'utf8'))
 const excluded = ['superpowers', 'audits', 'freshness-baseline.md']
 
@@ -49,7 +49,7 @@ function repositoryLinks(md) {
   })
 }
 
-const card = 'https://araneadev.github.io/cassandra/og-image.png'
+const card = 'https://cassandra.aranea.dev/og-image.png'
 const cardAlt = "Cassandra — Catch a failing call before Claude repeats it."
 
 export default defineConfig({
@@ -83,6 +83,10 @@ export default defineConfig({
   ],
   markdown: { config: repositoryLinks },
   themeConfig: {
+    footer: {
+      message: 'Built by <a href="https://tim-schipper.nl/en">Tim Schipper</a> and released as open source under <a href="https://aranea.dev">aranea.dev</a>.',
+      copyright: '<a href="https://aranea.dev/tools/cassandra">Cassandra on aranea.dev</a> · Released under the MIT license.',
+    },
     logo: { src: logo, alt: '' },
     search: { provider: 'local' },
     nav: [
