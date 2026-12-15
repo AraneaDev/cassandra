@@ -1,3 +1,4 @@
+/* global document, Element, HTMLImageElement, MutationObserver, setTimeout */
 import DefaultTheme from "vitepress/theme-without-fonts";
 const THEME_COLOR = { dark: "#08090b", light: "#fbfcfd" };
 import "./style.css";
