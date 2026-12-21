@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/AraneaDev/cassandra/compare/v1.0.0...v1.1.0) (2026-12-21)
+
+
+### Features
+
+* distinguish retry outcomes and skip warnings when Bash options change ([#97](https://github.com/AraneaDev/cassandra/issues/97)) ([395e720](https://github.com/AraneaDev/cassandra/commit/395e7204e51ae0ec7cf94f6659ccbbc5a3d1a707))
+
 ## [1.0.0](https://github.com/AraneaDev/cassandra/compare/v0.0.33...v1.0.0) (2026-12-15)
 
 
