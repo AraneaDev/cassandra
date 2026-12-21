@@ -4,14 +4,14 @@
 
 <img src="docs/media/mark.svg" width="56" alt="">
 
-**Catch a failing call before Claude repeats it.**
+**See why a Claude Code tool call failed.**
 
 [Install](#install) · [Documentation](https://cassandra.aranea.dev/) · [Tool page](https://aranea.dev/tools/cassandra)
 
 [![Release](https://img.shields.io/github/v/release/AraneaDev/cassandra?label=release)](https://github.com/AraneaDev/cassandra/releases)
 [![Tool page](https://img.shields.io/badge/tool%20page-aranea.dev-0b7285)](https://aranea.dev/tools/cassandra)
 [![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/cassandra/ci.yml?label=CI)](https://github.com/AraneaDev/cassandra/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-759%20passing-2b8a3e)](test/)
+[![Tests](https://img.shields.io/badge/tests-767%20passing-2b8a3e)](test/)
 [![License](https://img.shields.io/github/license/AraneaDev/cassandra?label=license&color=yellow)](./LICENSE)
 [![Language](https://img.shields.io/github/languages/top/AraneaDev/cassandra)](https://github.com/AraneaDev/cassandra)
 [![Last commit](https://img.shields.io/github/last-commit/AraneaDev/cassandra?label=last%20commit)](https://github.com/AraneaDev/cassandra/commits/main)
@@ -21,7 +21,7 @@
 
 </div>
 
-Cassandra remembers failed tool calls in Claude Code. When a call looks likely to fail again, the warning shows what went wrong so you can decide whether to retry.
+Cassandra remembers failed Bash and MCP calls and permission denials per project. When Claude repeats a matching call and the project appears unchanged, Cassandra shows the earlier error. The classic hook supplies it before execution. The mod adds it to the tool result. Neither blocks the call.
 
 ![A billing test warning and an expanded lint failure](docs/images/pane.svg)
 
@@ -46,7 +46,7 @@ Update the plugin in place to keep your local failure records. On clients withou
 
 On clients with mods, open `/cassandra` and press **2** to see calls that would trigger a warning now. Select a failure, compare the workspace with its earlier state and review the command before confirming a retest.
 
-For a text report, use `/cassandra:report` with Bun 1.1+.
+For a text report, use `/cassandra:report` with Bun 1.1+. The [statistics](docs/usage.md#reading-the-statistics) distinguish successful retries, repeated errors, repeated denials and changed or unverified outcomes.
 
 [Warning checks](docs/warnings.md) · [Local storage and redaction](docs/storage.md)
 

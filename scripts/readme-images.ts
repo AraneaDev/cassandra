@@ -133,8 +133,8 @@ let minute = 0
 for (const [boundary, n] of boundaries) {
   for (let i = 0; i < n; i++) add(at(20 + (minute++ % 9), '10:00'), 'warned', { boundary, hash: hashes.docker!, sessionId: 'earlier' })
 }
-for (let i = 0; i < 11; i++) add(at(22, '12:00'), 'confirmed', { hash: hashes.docker! })
-add(at(24, '12:00'), 'false_positive', { hash: hashes.query! })
+for (let i = 0; i < 11; i++) add(at(22, '12:00'), 'same_error', { hash: hashes.docker! })
+add(at(24, '12:00'), 'succeeded', { hash: hashes.query! })
 add(at(25, '09:00'), 'briefed', { boundary: 'subagent', hashes: [hashes.lint!, hashes.query!] })
 add(at(26, '09:00'), 'briefed', { boundary: 'subagent', hashes: [hashes.lint!] })
 add(at(27, '09:00'), 'briefed', { boundary: 'compaction', hashes: [hashes.docker!, hashes.lint!] })

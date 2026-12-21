@@ -210,7 +210,7 @@ test('a passing retest forgets the record, logs retest_cleared and no false posi
   expect(await rowKeys(ui)).toEqual([])
   const kinds = statKinds(host)
   expect(kinds).toContain('retest_cleared')
-  expect(kinds).not.toContain('false_positive')
+  expect(kinds).not.toContain('succeeded')
   expect(kinds).not.toContain('warned')
   // The counter of today's clears shows it.
   // The band's last tile: its figure over its label.
@@ -240,7 +240,7 @@ test('a failing retest bumps the count, logs retest_failed, keeps the record, an
   const kinds = statKinds(host)
   expect(kinds).toContain('retest_failed')
   expect(kinds).not.toContain('warned')
-  expect(kinds).not.toContain('confirmed')
+  expect(kinds).not.toContain('same_error')
   const lines = await paneLines(ui)
   expect(lines.join('\n')).not.toContain('Just warned')
   expect(await rowKeys(ui)).toHaveLength(1)

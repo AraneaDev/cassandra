@@ -1,7 +1,7 @@
 import { digestText, liveRecords } from './digest.ts'
 import { warningText } from './describe.ts'
 import { computeFix, dirtyHashes, fixSentence, readFix, writeFix } from './fixes.ts'
-import { displayFor, fingerprint } from './fingerprint.ts'
+import { displayFor, executionOptions, fingerprint } from './fingerprint.ts'
 import { stateStamp, unchanged } from './freshness.ts'
 import type { Io } from './io.ts'
 import { findRepoRoot, pathsFor } from './paths.ts'
@@ -84,6 +84,7 @@ export type Outcome =
 export interface Warning {
   hash: string
   text: string
+  signature?: string
 }
 
 /**
@@ -99,6 +100,9 @@ export async function check(io: Io, call: Call): Promise<Warning | null> {
   const paths = await pathsFor(io, call.cwd)
   const found = await readRecord(io, paths, hash)
   if (!found) return null
+  // Older records may only have the original input. Never infer options from the command text.
+  const previous = found.executionOptions ?? executionOptions(call.tool, found.input)
+  if (previous !== executionOptions(call.tool, call.input)) return null
 
   // Only now, on a hit, does the expensive probe run.
   if (!unchanged(found.stateStamp, found.stateKind, await stateStamp(io, call.cwd), found.stateCoarse)) return null
@@ -111,25 +115,29 @@ export async function check(io: Io, call: Call): Promise<Warning | null> {
   const note = await readFix(io, paths, hash)
   const text = warningText(found, { id: hash.slice(0, 8), boundary, now: io.now(), fix: note ? fixSentence(note) : null, paneAvailable: call.paneAvailable === true })
   await appendStat(io, paths, note ? { kind: 'warned', hash, boundary, sessionId: call.sessionId, fixNote: true } : { kind: 'warned', hash, boundary, sessionId: call.sessionId })
-  return { hash, text }
+  return { hash, text, signature: await errorSignature(io, found.kind, found.errorFull) }
 }
 
-/**
- * The write path, once a call's outcome is known. `warnedHash` is the record `check`
- * warned about for this very call, if it did: a failure then confirms the warning.
- * Any success of a recorded call forgets the record and, in a git repository, keeps a
- * fix note of what changed since it failed. A success after a warning additionally
- * proves the freshness probe missed a change. Resolves true only when the store changed:
- * a record was written, or a recorded call's record was forgotten.
- */
-export async function settle(io: Io, call: Call, outcome: Outcome, warnedHash: string | null): Promise<boolean> {
+/** Snapshot the redacted diagnostic at warning time, before another attempt can replace it. */
+async function errorSignature(io: Io, kind: RecordKind, full?: string): Promise<string | undefined> {
+  if (!full || full.length >= FULL_MAX) return undefined
+  return io.sha256(JSON.stringify([kind, full]))
+}
+
+/** A classifier refusal can also arrive as a generic Bash tool error. */
+export function isBashRefusal(tool: string | undefined, text?: string): boolean {
+  return tool === 'Bash' && typeof text === 'string' && text.startsWith('The server-side auto mode classifier gave no verdict for Bash:')
+}
+
+/** Resolve a warning against its original diagnostic. A success forgets the record. */
+export async function settle(io: Io, call: Call, outcome: Outcome, warnedHash: string | null, signature?: string): Promise<boolean> {
   // An interrupt is not a failure of the command, and a call that never ran did not fail
   // either. Remembering either would warn about something that never actually failed, so
   // both are ignored outright.
   if (outcome.kind === 'interrupt' || outcome.kind === 'not_run' || !call.cwd) return false
   const paths = await pathsFor(io, call.cwd)
   if (outcome.kind === 'success') {
-    if (warnedHash) await appendStat(io, paths, { kind: 'false_positive', hash: warnedHash })
+    if (warnedHash) await appendStat(io, paths, { kind: 'succeeded', hash: warnedHash })
     const hash = warnedHash ?? await callHash(io, call)
     if (!hash) return false
     const found = await readRecord(io, paths, hash)
@@ -143,9 +151,17 @@ export async function settle(io: Io, call: Call, outcome: Outcome, warnedHash: s
     await deleteRecord(io, paths, hash)
     return true
   }
-  // It failed again after we warned, so the warning was right and was disregarded.
-  if (warnedHash) await appendStat(io, paths, { kind: 'confirmed', hash: warnedHash })
-  return record(io, call, outcome.kind, outcome.reason)
+  const kind = isBashRefusal(call.tool, outcome.reason) ? 'denial' : outcome.kind
+  const output = outcome.reason === undefined ? undefined : redactSecrets(outcome.reason)
+  const full = sanitiseFull(output)
+  if (warnedHash) {
+    const current = await errorSignature(io, kind, full)
+    const result = !signature || !current ? 'unverified'
+      : signature !== current ? 'different_error'
+      : kind === 'denial' ? 'same_denial' : 'same_error'
+    await appendStat(io, paths, { kind: result, hash: warnedHash })
+  }
+  return record(io, call, kind, output, full)
 }
 
 /** The fingerprint a call's record is stored under; null for a call that is never recorded. */
@@ -158,7 +174,7 @@ async function callScope(io: Io, call: Call): Promise<string> {
   return call.tool === 'Bash' && call.cwd ? packageScope(io, call.cwd) : ''
 }
 
-async function record(io: Io, call: Call, kind: RecordKind, reason: string | undefined): Promise<boolean> {
+async function record(io: Io, call: Call, kind: RecordKind, output: string | undefined, full: string): Promise<boolean> {
   if (!call.tool) return false
   const scope = await callScope(io, call)
   const hash = await fingerprint(io, call.tool, call.input, scope)
@@ -170,14 +186,13 @@ async function record(io: Io, call: Call, kind: RecordKind, reason: string | und
   const earlier = await readRecord(io, paths, hash)
   const { hashes, stats } = stamp.git ? await dirtyHashes(io, await findRepoRoot(io, call.cwd), stamp.git.dirty, earlier) : { hashes: {}, stats: {} }
   const inputJson = JSON.stringify(call.input)
-  // Redacted before sanitising: collapsing and capping could cut a secret past recognition.
-  const output = reason === undefined ? undefined : redactSecrets(reason)
-  const full = sanitiseFull(output)
   // A call that looks like it holds a secret is matched by its hash and never kept for a retest.
   const keep = inputLooksSecret(call.input, call.tool)
     ? { inputSecret: true as const }
     : { ...(inputJson !== undefined && inputJson.length <= INPUT_MAX ? { input: call.input } : { inputTooLarge: true as const }), cwd: call.cwd }
+  const options = executionOptions(call.tool, call.input)
   await upsertRecord(io, paths, hash, {
+    ...(options ? { executionOptions: options } : {}),
     tool: call.tool,
     display: displayFor(call.tool, call.input),
     ...(scope ? { scope } : {}),

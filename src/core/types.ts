@@ -40,6 +40,8 @@ export interface FailureRecord {
   errorExcerpt: string
   /** The call's input, kept so the call can be retested; absent when it was too large. */
   input?: unknown
+  /** Bash execution options, also available when the input itself cannot be stored. */
+  executionOptions?: string
   /** True when the input was over the size cap and so not stored. */
   inputTooLarge?: true
   /** True when the input looked like it held a secret, so neither it nor `cwd` was stored. */

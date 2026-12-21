@@ -77,6 +77,9 @@ SVG text, in the theme's colours.
 - Fork subagents get no note on either front end.
 - On a denied repeat, the mod records the warning but cannot show it to the model, since a
   denied result carries no context. The binary shows it.
+- Both front ends treat the Bash error beginning with
+  `The server-side auto mode classifier gave no verdict for Bash:` as a denial.
+  The command did not run. A different timeout on the next attempt skips the warning.
 - A call refused by a permission rule, or one whose approval was not granted, is not
   recorded by either front end. The mod recognises these by the engine's error text. It
   also skips a Bash call the engine refused or a hook blocked before it ran. For other
@@ -134,4 +137,4 @@ matcher, so a call that succeeds spawns the binary twice. At the measured miss c
 about 31ms each, that is roughly 63ms per successful call.
 
 The second invocation resolves the pending warning so that a successful retry counts
-towards the false-positive rate in [the statistics](usage.md#reading-the-statistics).
+towards the success rate in [the statistics](usage.md#reading-the-statistics).

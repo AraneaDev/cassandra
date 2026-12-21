@@ -2,7 +2,7 @@
   "name": "cassandra",
   "displayName": "Cassandra",
   "version": "1.0.0",
-  "description": "Remembers the tool calls that already failed, and says so before your agent runs one again unchanged.",
+  "description": "Shows earlier Bash and MCP errors and permission denials when Claude repeats a matching call in the same project.",
   "author": {
     "name": "AraneaDev",
     "url": "https://github.com/AraneaDev"

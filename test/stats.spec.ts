@@ -179,8 +179,9 @@ test('retests do not move the warning rates', () => {
     { t: at, kind: 'retest_cleared', hash: h },
   ]
   const rates = warningRates(events)
-  expect(rates.fpRate).toBe(0)
-  expect(rates.confirmed).toBe(1)
+  expect(rates.successRate).toBe(0)
+  expect(rates.confirmed).toBe(0)
+  expect(rates.unverified).toBe(1)
 })
 
 test('countToday counts only events on the same local day', () => {
@@ -211,4 +212,10 @@ test('countToday follows the local day, not the UTC day', () => {
   } finally {
     process.env.TZ = before
   }
+})
+
+test('rates distinguish denials, changed diagnostics and historical outcomes', () => {
+  const outcomes = ['same_error', 'same_denial', 'different_error', 'confirmed', 'unverified', 'false_positive', 'succeeded', 'succeeded'] as const
+  const rates = warningRates(outcomes.map(kind => ({ kind, hash: 'abc', t: '2026-12-21T12:00:00Z' })))
+  expect(rates).toMatchObject({ confirmed: 1, denied: 1, different: 1, unverified: 2, succeeded: 3, successRate: 37.5 })
 })

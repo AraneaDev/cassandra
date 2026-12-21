@@ -95,7 +95,7 @@ test('counters', async () => {
   await appendStat(io, paths, { kind: 'retest_failed', hash: 'h' })
   const m = await paneModel(io, cwd, view, 's1')
   expect(m.counters).toEqual({ warnNow: 1, remembered: 4, warningsToday: 2, clearedByRetest: 1 })
-  expect(m.rates).toBe('fp 0.0% · same_context 33.3%')
+  expect(m.rates).toBe('success 0.0% · same_context 33.3%')
 })
 
 test('rows are grouped by day', async () => {

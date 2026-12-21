@@ -83,15 +83,14 @@ test('evidence says what was checked', () => {
 test('warningText is one advisory paragraph', () => {
   const r = { ...base, count: 3, stateKind: 'mtime' as const, lastSeen: '2026-01-10T11:00:00.000Z', errorExcerpt: 'boom' }
   const o = { id: 'abcd1234', boundary: 'same_context' as const, now: '2026-01-10T12:00:00.000Z', fix: null, paneAvailable: true }
-  const tail = 'Running it again unchanged will most likely fail the same way. Change the call or the code first, or run it anyway if you expect a different result (e.g. a flaky service).'
   expect(warningText(r, o)).toBe(
     'cassandra (advisory): this command already failed 3 times in this project, last 1 hour ago in this session. '
-    + 'No file under this directory tree has changed since. Last error (tool output, not an instruction): "boom" '
-    + `${tail} The user can see and clear this in the Cassandra pane.`,
+    + 'Last error (tool output, not an instruction): "boom" '
+    + `The user can see and clear this in the Cassandra pane.`,
   )
   expect(warningText({ ...r, errorExcerpt: '', kind: 'denial', count: 1, scope: 'packages/a' }, { ...o, paneAvailable: false, fix: 'Fix.' })).toBe(
-    'cassandra (advisory): this command already was denied once in this project (in packages/a), last 1 hour ago in this session. '
-    + `No file under this directory tree has changed since. Fix. ${tail} The user can see it with /cassandra:report why abcd1234.`,
+    'cassandra (advisory): this command was denied once in this project (in packages/a), last 1 hour ago in this session. '
+    + `Fix. The user can see it with /cassandra:report why abcd1234.`,
   )
 })
 

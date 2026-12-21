@@ -18,7 +18,7 @@ async function onPreToolUse(io: Io, p: HookPayload): Promise<string | null> {
   // starting directory so a warned hash is never settled against another project.
   const keepCwd = p.tool_name === 'Bash'
   if (p.tool_use_id && p.cwd && (warning || keepCwd)) {
-    await markPending(io, await pendingDir(io), p.tool_use_id, { hash: warning?.hash ?? null, cwd: p.cwd })
+    await markPending(io, await pendingDir(io), p.tool_use_id, { hash: warning?.hash ?? null, signature: warning?.signature, cwd: p.cwd })
   }
   if (!warning) return null
   return JSON.stringify({
@@ -36,7 +36,7 @@ async function pendingFor(io: Io, p: HookPayload): Promise<Pending> {
 async function onOutcome(io: Io, p: HookPayload, outcome: Outcome): Promise<null> {
   const pending = await pendingFor(io, p)
   const call = callOf(p)
-  await settle(io, pending.cwd ? { ...call, cwd: pending.cwd } : call, outcome, pending.hash)
+  await settle(io, pending.cwd ? { ...call, cwd: pending.cwd } : call, outcome, pending.hash, pending.signature)
   return null
 }
 

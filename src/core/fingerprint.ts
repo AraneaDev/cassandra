@@ -75,3 +75,14 @@ export async function fingerprint(io: Io, toolName: string, toolInput: unknown, 
   const text = scope === '' ? `${toolName} ${sig}` : `${toolName}\u0000${scope}\u0000${sig}`
   return (await io.sha256(text)).slice(0, 16)
 }
+
+/** Compare execution options separately so existing record ids and retests stay valid. */
+export function executionOptions(tool: string, input: unknown): string {
+  if (tool !== 'Bash' || !input || typeof input !== 'object') return ''
+  const args = input as Record<string, unknown>
+  const timeout = typeof args.timeout === 'number' ? args.timeout : null
+  const unsandboxed = args.dangerouslyDisableSandbox === true
+  const background = args.run_in_background === true
+  if (timeout === null && !unsandboxed && !background) return ''
+  return JSON.stringify([timeout, unsandboxed, background])
+}

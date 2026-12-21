@@ -110,7 +110,7 @@ function ratesLine(events: StatEvent[]): string | null {
   const rates = warningRates(events)
   return rates.warned === 0
     ? null
-    : `fp ${rates.fpRate.toFixed(1)}% · same_context ${rates.sameContextRate.toFixed(1)}%`
+    : `success ${rates.successRate.toFixed(1)}% · same_context ${rates.sameContextRate.toFixed(1)}%`
 }
 
 /** The exit code a Bash failure's output starts with ("Exit code 2"), or null. */
