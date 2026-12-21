@@ -3,20 +3,25 @@
 Cassandra checks each eligible call against failures in the current project. A match
 triggers a [workspace check](#the-freshness-probe). If the workspace appears unchanged,
 the warning includes the number of failures, time and origin of the last attempt,
-workspace evidence, a labelled error excerpt and any [fix note](#fix-notes).
+a labelled error excerpt and any [fix note](#fix-notes). Across a context boundary
+it also includes workspace evidence. A denial indicates that permission was refused.
+The advisory reports the previous outcome without predicting the next one.
 
 Warnings can occur within the same conversation. They are most useful after compaction,
 in a new session or when a subagent cannot see the earlier error. Any successful run of
 the same call clears the failure, even if Cassandra stayed silent.
 
 The classic hook supplies `additionalContext` before execution. The mod attaches context
-to the tool result. Neither blocks the call. See [implementation differences](development.md#two-front-ends).
+to the tool result when the result accepts context. An explicit denial carries none. Neither blocks the call. See [implementation differences](development.md#two-front-ends).
 
 ## Matching calls
 
 Cassandra fingerprints `tool_name` and `tool_input` for `Bash` and `mcp__*` calls.
 It skips `Edit` and `Write`. For Bash, it trims the command and collapses runs of
-whitespace. Paths, flag order, pipes and redirects stay intact. For MCP, it uses the
+whitespace. Paths, flag order, pipes and redirects stay intact. The same command
+keeps one record. A change to the explicit timeout, background flag or
+`dangerouslyDisableSandbox` skips the per-call warning. External sandbox policy,
+network access and service state are outside this check. For MCP, it uses the
 input as delivered.
 
 In a git repository, a `Bash` call made inside a package is remembered for that package
@@ -50,11 +55,11 @@ on the mtime path. The harness reports it.
 A second gap is inherent to stamping a directory at all: the probe only ever sees the
 project. A fix that lands somewhere else, a package installed globally, an environment
 variable, a service started, a credential refreshed, leaves the stamp identical, so
-Cassandra reads the state as unchanged and warns about a call that would now succeed. The
-warning names the scope it actually checked: `Repository unchanged since: HEAD a1b2c3d,
+Cassandra reads the state as unchanged and warns about a call that would now succeed. Across a
+context boundary the warning names the scope it checked. `Repository unchanged since: HEAD a1b2c3d,
 working tree clean.` (or the uncommitted files it saw), `Nothing in this repository has
 changed since.` for a repository with no commits, and `No file under this directory tree
-has changed since.` on the mtime path. The claim stays true even where the probe is blind.
+has changed since.` on the mtime path.
 
 The mtime walk is bounded at depth 6 and 5000 entries, so a tree exceeding either could
 yield a stamp covering only part of it. Measured across 71 real repositories on the

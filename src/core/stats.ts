@@ -9,7 +9,7 @@ export type BriefBoundary = 'subagent' | 'compaction'
 
 /**
  * What a stats line records. `false_positive` means the warned call then succeeded,
- * so the freshness probe missed a real change. `confirmed` means it failed again.
+ * while legacy `confirmed` events had no error comparison.
  * `briefed` means a note listing live failures was handed over at a boundary.
  * `resolved` means an agent said a remembered failure was fixed outside the repository,
  * and it was forgotten. `fixed` means a recorded failure succeeded and what changed in
@@ -17,7 +17,7 @@ export type BriefBoundary = 'subagent' | 'compaction'
  * the user asked for from the pane; they never count towards the warning rates.
  */
 export type StatKind =
-  | 'warned' | 'false_positive' | 'confirmed' | 'briefed' | 'resolved' | 'fixed'
+  | 'warned' | 'succeeded' | 'false_positive' | 'confirmed' | 'same_error' | 'same_denial' | 'different_error' | 'unverified' | 'briefed' | 'resolved' | 'fixed'
   | 'retest_cleared' | 'retest_failed'
 
 /** One line of the efficacy log. A briefing carries `hashes`; every other kind one `hash`. */
@@ -70,7 +70,7 @@ export async function readStats(io: Io, paths: Paths): Promise<StatEvent[]> {
             return parsed as StatEvent
           }
           if (typeof hash !== 'string') return null
-          if (typeof kind !== 'string' || !['warned', 'false_positive', 'confirmed', 'retest_cleared', 'retest_failed'].includes(kind)) return null
+          if (typeof kind !== 'string' || !['warned', 'succeeded', 'false_positive', 'confirmed', 'same_error', 'same_denial', 'different_error', 'unverified', 'retest_cleared', 'retest_failed'].includes(kind)) return null
           return parsed as StatEvent
         } catch {
           return null
@@ -99,13 +99,16 @@ export function attributeBoundary(
   return 'same_context'
 }
 
-/** The two numbers that say whether warnings earn their place, as percentages. */
+/** Recorded outcomes and context boundaries. */
 export interface WarningRates {
   warned: number
   confirmed: number
-  falsePositives: number
-  /** Share of resolved warnings that were false positives; 0 when none resolved. */
-  fpRate: number
+  denied: number
+  different: number
+  unverified: number
+  succeeded: number
+  /** Share of recorded outcomes that succeeded; 0 when none resolved. */
+  successRate: number
   /** Share of warnings the model could already see in its own transcript; 0 when none. */
   sameContextRate: number
 }
@@ -113,15 +116,21 @@ export interface WarningRates {
 /** Count the warning outcomes in the log. Shared by `cassandra stats` and the pane. */
 export function warningRates(events: StatEvent[]): WarningRates {
   const warned = events.filter((e) => e.kind === 'warned')
-  const falsePositives = events.filter((e) => e.kind === 'false_positive').length
-  const confirmed = events.filter((e) => e.kind === 'confirmed').length
-  const resolved = falsePositives + confirmed
+  const succeeded = events.filter((e) => e.kind === 'succeeded' || e.kind === 'false_positive').length
+  const confirmed = events.filter((e) => e.kind === 'same_error').length
+  const denied = events.filter((e) => e.kind === 'same_denial').length
+  const different = events.filter((e) => e.kind === 'different_error').length
+  const unverified = events.filter((e) => e.kind === 'confirmed' || e.kind === 'unverified').length
+  const resolved = succeeded + confirmed + denied + different + unverified
   const sameContext = warned.filter((e) => e.boundary === 'same_context').length
   return {
     warned: warned.length,
     confirmed,
-    falsePositives,
-    fpRate: resolved === 0 ? 0 : (falsePositives / resolved) * 100,
+    denied,
+    different,
+    unverified,
+    succeeded,
+    successRate: resolved === 0 ? 0 : (succeeded / resolved) * 100,
     sameContextRate: warned.length === 0 ? 0 : (sameContext / warned.length) * 100,
   }
 }

@@ -371,7 +371,7 @@ test('a warned command that succeeds after a cd forgets the record in the repo i
   for (const home of ['home-binary', 'home-mod']) {
     expect(projectsWithRecords(join(tmp, home))).toEqual([])
     expect(readdirSync(join(tmp, home)).some((n) => n.startsWith('b-'))).toBe(false)
-    expect(Object.values(snapshot(join(tmp, home))).some((v) => v.includes('"kind":"false_positive"'))).toBe(true)
+    expect(Object.values(snapshot(join(tmp, home))).some((v) => v.includes('"kind":"succeeded"'))).toBe(true)
   }
   expect(scrub(snapshot(join(tmp, 'home-mod')))).toEqual(scrub(snapshot(join(tmp, 'home-binary'))))
 })

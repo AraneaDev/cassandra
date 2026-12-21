@@ -37,13 +37,14 @@ async function prunePending(io: Io, dir: string): Promise<void> {
 /** What a marker remembers about a call: the record it was warned about, and where it started. */
 export interface Pending {
   hash: string | null
+  signature?: string
   cwd: string | null
 }
 
 /**
  * Write the marker that lets the outcome hook attribute a call without re-hashing.
  *
- * The first line holds the warned hash (empty when there was no warning), the second the
+ * The first line holds the warned hash and optional diagnostic digest, the second the
  * directory the call started in. The outcome payload reports the shell's directory after
  * the command ran, so a `cd` inside the command would otherwise move the call to another
  * package. The directory is shared by every project, for the same reason. A marker
@@ -52,7 +53,8 @@ export interface Pending {
 export async function markPending(io: Io, dir: string, toolUseId: string, pending: Pending): Promise<void> {
   try {
     await prunePending(io, dir)
-    await io.writeText(pendingPath(dir, toolUseId), `${pending.hash ?? ''}\n${pending.cwd ?? ''}`)
+    const marker = pending.signature ? `${pending.hash}:${pending.signature}` : pending.hash
+    await io.writeText(pendingPath(dir, toolUseId), `${marker ?? ''}\n${pending.cwd ?? ''}`)
   } catch {
     // A missing marker only costs a metric, or the package of one call.
   }
@@ -66,9 +68,9 @@ export async function takePending(io: Io, dir: string, toolUseId: string): Promi
     if (text === null) return { hash: null, cwd: null }
     await io.remove(p)
     const cut = text.indexOf('\n')
-    const hash = (cut === -1 ? text : text.slice(0, cut)).trim()
+    const [hash, signature] = (cut === -1 ? text : text.slice(0, cut)).trim().split(':')
     const cwd = cut === -1 ? '' : text.slice(cut + 1).replace(/\n$/, '')
-    return { hash: hash || null, cwd: cwd || null }
+    return { hash: hash || null, cwd: cwd || null, ...(signature ? { signature } : {}) }
   } catch {
     return { hash: null, cwd: null }
   }

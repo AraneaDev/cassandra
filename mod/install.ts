@@ -386,7 +386,7 @@ async function answerTool($: ModEngine, wrapIo: (io: Io) => Io, e: ToolCallEvent
  * before it: a pass forgets the record (with its fix note) and logs `retest_cleared`, a
  * failure updates the record and logs `retest_failed` (only when it was recorded: one that
  * was not stays `running`, which the retest reports as an outcome it could not record);
- * neither is a warning's outcome, so no `false_positive` or `confirmed`. A call that never
+ * neither is a warning's outcome, so no warning outcome event. A call that never
  * ran (a denial, a refused permission, an interrupt) changes nothing. What it came to is
  * left in `retesting` for the retest that is waiting on it. The result comes back as the
  * engine gave it.
@@ -629,7 +629,7 @@ export function install(on: ModOn, wrapIo: (io: Io) => Io = (io) => io): void {
     const result = await next(e)
 
     try {
-      const changed = await settle(io, call, outcomeOf(result, next.signal?.aborted === true, call.tool), warning?.hash ?? null)
+      const changed = await settle(io, call, outcomeOf(result, next.signal?.aborted === true, call.tool), warning?.hash ?? null, warning?.signature)
       if (changed) await refreshStatus($, io)
     } catch {
       // The call happened; only the bookkeeping is lost.

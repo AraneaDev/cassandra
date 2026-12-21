@@ -10,6 +10,6 @@ table destroys the thing being shown. Keep every line break and every run of spa
 exactly as printed, and do not recompute any number.
 
 If the user asked for detail on one entry, run `why <hash>` instead. If they asked
-whether Cassandra is worth keeping, run `stats` and read the false-positive rate and
+whether Cassandra is worth keeping, run `stats` and read the success rate and
 the `same_context` share out of the result. Both print the same way, in a fenced
 block, before anything you say about them.

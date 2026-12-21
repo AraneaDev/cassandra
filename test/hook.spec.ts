@@ -80,7 +80,7 @@ test('warning writes a pending marker naming the record', async () => {
   expect(existsSync(pendingPath(await pendingDir(nodeIo), 't2'))).toBe(true)
 })
 
-test('a success on a warned call clears the record and logs a false positive', async () => {
+test('a success on a warned call clears the record and logs a success', async () => {
   await handle(fail('bun test'))
   await handle(pre('bun test'))
   await handle({
@@ -89,7 +89,7 @@ test('a success on a warned call clears the record and logs a false positive', a
   })
   const hash = (await fingerprint(nodeIo, 'Bash', { command: 'bun test' }))!
   expect(await readRecord(nodeIo, await pathsFor(nodeIo, cwd), hash)).toBeNull()
-  expect((await readStats(nodeIo, await pathsFor(nodeIo, cwd))).some((e) => e.kind === 'false_positive')).toBe(true)
+  expect((await readStats(nodeIo, await pathsFor(nodeIo, cwd))).some((e) => e.kind === 'succeeded')).toBe(true)
 })
 
 test('a repeat failure on a warned call logs confirmed and does not clear', async () => {
@@ -98,7 +98,7 @@ test('a repeat failure on a warned call logs confirmed and does not clear', asyn
   await handle({ ...fail('bun test'), tool_use_id: 't2' })
   const hash = (await fingerprint(nodeIo, 'Bash', { command: 'bun test' }))!
   expect((await readRecord(nodeIo, await pathsFor(nodeIo, cwd), hash))?.count).toBe(2)
-  expect((await readStats(nodeIo, await pathsFor(nodeIo, cwd))).some((e) => e.kind === 'confirmed')).toBe(true)
+  expect((await readStats(nodeIo, await pathsFor(nodeIo, cwd))).some((e) => e.kind === 'same_error')).toBe(true)
 })
 
 test('a success on a call that was never warned about still forgets the record, logging no false positive', async () => {
@@ -111,7 +111,7 @@ test('a success on a call that was never warned about still forgets the record, 
   const hash = (await fingerprint(nodeIo, 'Bash', { command: 'bun test' }))!
   const paths = await pathsFor(nodeIo, cwd)
   expect(await readRecord(nodeIo, paths, hash)).toBeNull()
-  expect((await readStats(nodeIo, paths)).some((e) => e.kind === 'false_positive')).toBe(false)
+  expect((await readStats(nodeIo, paths)).some((e) => e.kind === 'succeeded')).toBe(false)
 })
 
 test('a permission denial is recorded and warns on repeat', async () => {
@@ -221,7 +221,7 @@ test('a warning with no captured reason carries no fence at all', async () => {
 // probe, and the old wording asserted the whole workspace was still.
 test('the warning names the repository when the stamp came from git', async () => {
   await handle(fail('bun test'))
-  const context = JSON.parse((await handle(pre('bun test')))!).hookSpecificOutput.additionalContext
+  const context = JSON.parse((await handle(pre('bun test', { session_id: 's2' })))!).hookSpecificOutput.additionalContext
   expect(context).toContain('Repository unchanged since: HEAD ')
   expect(context).not.toContain('workspace')
 })
@@ -231,7 +231,7 @@ test('outside git the warning names the directory tree the mtime walk covers', a
   mkdirSync(plain, { recursive: true })
   writeFileSync(join(plain, 'a.txt'), 'one')
   await handle({ ...fail('bun test'), cwd: plain })
-  const out = await handle(pre('bun test', { cwd: plain }))
+  const out = await handle(pre('bun test', { cwd: plain, session_id: 's2' }))
   const context = JSON.parse(out!).hookSpecificOutput.additionalContext
   expect(context).toContain('No file under this directory tree has changed since.')
   expect(context).not.toContain('workspace')
@@ -429,7 +429,7 @@ test('a marker in the old hash-only shape still names the warned record', async 
   // The input differs, so only the marker can lead settle to the record.
   await handle({ hook_event_name: 'PostToolUse', session_id: 's1', cwd, tool_name: 'Bash', tool_input: { command: 'bun  test --x' }, tool_use_id: 'old1' })
   expect(await readRecord(nodeIo, paths, hash)).toBeNull()
-  expect((await readStats(nodeIo, paths)).some((e) => e.kind === 'false_positive')).toBe(true)
+  expect((await readStats(nodeIo, paths)).some((e) => e.kind === 'succeeded')).toBe(true)
 })
 
 test('takePending reads both marker shapes', async () => {
@@ -458,7 +458,7 @@ test('a marker left in the old per-project directory is ignored', async () => {
   // The input differs, so only the marker could lead settle to the record.
   await handle({ hook_event_name: 'PostToolUse', session_id: 's1', cwd, tool_name: 'Bash', tool_input: { command: 'bun  test --x' }, tool_use_id: 'legacy' })
   expect(await readRecord(nodeIo, paths, hash)).not.toBeNull()
-  expect((await readStats(nodeIo, paths)).some((e) => e.kind === 'false_positive')).toBe(false)
+  expect((await readStats(nodeIo, paths)).some((e) => e.kind === 'succeeded')).toBe(false)
   expect(existsSync(join(old, 'legacy'))).toBe(true)
 })
 
@@ -473,8 +473,8 @@ test('a warned non-Bash call settles in the project it started in, whatever cwd 
   await handle(call('PostToolUse', 'k2', other))
   const hash = (await fingerprint(nodeIo, 'mcp__srv__do', input))!
   expect(await readRecord(nodeIo, await pathsFor(nodeIo, cwd), hash)).toBeNull()
-  expect((await readStats(nodeIo, await pathsFor(nodeIo, cwd))).some((e) => e.kind === 'false_positive')).toBe(true)
-  expect((await readStats(nodeIo, await pathsFor(nodeIo, other))).some((e) => e.kind === 'false_positive')).toBe(false)
+  expect((await readStats(nodeIo, await pathsFor(nodeIo, cwd))).some((e) => e.kind === 'succeeded')).toBe(true)
+  expect((await readStats(nodeIo, await pathsFor(nodeIo, other))).some((e) => e.kind === 'succeeded')).toBe(false)
 })
 
 test('an interrupted call consumes its marker', async () => {
@@ -491,4 +491,14 @@ test('readStdin hands back what the reader read', async () => {
 
 test('readStdin hands back an empty payload when the read fails', async () => {
   expect(await readStdin(async () => { throw new Error('stdin closed') })).toBe('')
+})
+
+test('overlapping attempts compare with the error seen at warning time', async () => {
+  await handle(fail('bun test'))
+  await handle(pre('bun test'))
+  await handle(pre('bun test', { tool_use_id: 't3' }))
+  await handle({ ...fail('bun test'), tool_use_id: 't2', error_message: 'different' })
+  await handle({ ...fail('bun test'), tool_use_id: 't3' })
+  const events = await readStats(nodeIo, await pathsFor(nodeIo, cwd))
+  expect(events.map(e => e.kind)).toEqual(['warned', 'warned', 'different_error', 'same_error'])
 })

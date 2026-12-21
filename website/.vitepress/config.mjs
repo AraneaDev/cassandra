@@ -50,7 +50,7 @@ function repositoryLinks(md) {
 }
 
 const card = 'https://cassandra.aranea.dev/og-image.png'
-const cardAlt = "Cassandra — Catch a failing call before Claude repeats it."
+const cardAlt = "Cassandra. See why a Claude Code tool call failed."
 
 export default defineConfig({
   title: 'Cassandra',

@@ -50,10 +50,11 @@ export async function readRecord(io: Io, paths: Paths, hash: string): Promise<Fa
 export async function upsertRecord(io: Io, paths: Paths, hash: string, seed: RecordSeed, read?: FailureRecord | null): Promise<void> {
   const now = io.now()
   const existing = read === undefined ? await readRecord(io, paths, hash) : read
+  const previous = existing?.kind === seed.kind ? existing : null
   const next: FailureRecord = {
     ...seed,
-    count: (existing?.count ?? 0) + 1,
-    firstSeen: existing?.firstSeen ?? now,
+    count: (previous?.count ?? 0) + 1,
+    firstSeen: previous?.firstSeen ?? now,
     lastSeen: now,
   }
   try {

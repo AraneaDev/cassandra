@@ -1,4 +1,4 @@
-import type { Outcome } from '../src/core/engine.ts'
+import { isBashRefusal, type Outcome } from '../src/core/engine.ts'
 import type { ToolCallEvent, ToolCallOutcome } from './engine.ts'
 
 /**
@@ -43,6 +43,7 @@ export function outcomeOf(r: ToolCallOutcome, aborted: boolean, tool?: string): 
   if (r.deny !== undefined) return { kind: 'denial', reason: r.deny }
   if (r.isError === true) {
     if (aborted) return { kind: 'interrupt' }
+    if (isBashRefusal(tool, r.text)) return { kind: 'denial', reason: r.text }
     if (r.text !== undefined && NOT_RUN_TEXT.test(r.text)) return { kind: 'not_run' }
     if (tool === 'Bash' && r.text !== undefined && BASH_NOT_RUN_TEXT.test(r.text)) return { kind: 'not_run' }
     return { kind: 'failure', reason: r.text }

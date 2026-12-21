@@ -147,7 +147,7 @@ test('forget --all empties the index', async () => {
   expect(out.join('\n')).toContain('Forgot 2')
 })
 
-test('stats reports the false-positive rate and boundary shares', async () => {
+test('stats reports the success rate and boundary shares', async () => {
   const p = await pathsFor(nodeIo, cwd)
   await appendStat(nodeIo, p, { kind: 'warned', hash: 'a', boundary: 'compaction' })
   await appendStat(nodeIo, p, { kind: 'warned', hash: 'b', boundary: 'same_context' })
@@ -158,10 +158,8 @@ test('stats reports the false-positive rate and boundary shares', async () => {
   expect(text).toContain('2 warnings')
   expect(text).toContain('50.0%')
   expect(text).toContain('compaction')
-  // The README makes uninstalling the conclusion for a high same_context share, and the
-  // CLI is where you actually read the number, so it has to say so too.
   expect(text).toContain('same_context')
-  expect(text).toContain('uninstalling')
+  expect(text).toContain('unverified       1')
 })
 
 test('stats on an empty log exits 0 and says nothing has been measured', async () => {

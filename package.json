@@ -1,7 +1,7 @@
 {
   "name": "cassandra",
   "version": "1.0.0",
-  "description": "Remembers the tool calls that already failed, so your agent stops retrying them blind",
+  "description": "Shows earlier Bash and MCP errors and permission denials when Claude repeats a matching call in the same project.",
   "license": "MIT",
   "type": "module",
   "bin": {

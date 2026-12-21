@@ -35,7 +35,7 @@ row resets the output to the first page.
 | `o` | the marked record's full output, in the open row (it opens the row) |
 | `n` `p` | the next or previous page of the full output, when it runs to more than one |
 | `s` | search the calls. Enter applies, `x` clears (not offered where the pane has no text field) |
-| `h` | the key list, which also holds the warning rates (false-positive and `same_context`) |
+| `h` | the key list, which also holds the warning rates (success and `same_context`) |
 | `r` | retest the marked call |
 | `f` | forget the marked record |
 | `a` | forget every record, after confirmation |
@@ -79,7 +79,7 @@ If **Run** is unavailable, check the following.
 | `cassandra why <hash>` | one record in full, including the error excerpt and its `fix` line |
 | `cassandra forget <hash>` | drop one record and its fix note |
 | `cassandra forget --all` | drop every record and fix note for this project |
-| `cassandra stats` | whether the warnings are earning their place |
+| `cassandra stats` | recorded outcomes and context boundaries |
 | `cassandra export` | the whole index as JSON |
 
 All of them accept an optional `--cwd <path>` to act on a project other than the current
@@ -99,13 +99,22 @@ To remove records, use [the pane](#the-pane) or the CLI. Agents can also
 
 ## Reading the statistics
 
-Run `cassandra stats` to see how often the warnings helped.
+Run `cassandra stats` to see what happened after a match. These counts cannot
+tell you how many retries the agent avoided.
 
-![Demo statistics showing 11 confirmed warnings and one false positive out of 12 resolved warnings](images/stats.svg)
+![Example of warning outcomes and context boundaries](images/stats.svg)
+
+The classic hook supplies context before execution. The mod adds it to the result
+when possible. An explicit denial can count as a match even when the mod cannot
+show the message to Claude.
+Older `confirmed` entries count as unverified and `false_positive` entries as successes.
 
 | Metric | What to look for |
 | --- | --- |
-| False-positive rate | The share of resolved warnings followed by success. A global install or a service restart can explain a success without a project change. |
+| Same error / same denial | The outcome kind and full sanitised, redacted diagnostic matched. |
+| Different error | The kind or diagnostic changed. |
+| Unverified | Missing, truncated or legacy evidence prevented comparison. |
+| Success rate | The share of recorded outcomes that succeeded. A global install or a service restart can explain a success without a project change. |
 | `same_context` | The agent may still have the original error in its transcript. If most warnings repeat visible information, consider uninstalling Cassandra. |
 | Repeated after briefing | How often the agent retried a call after a summary mentioned it. |
 | Resolved by an agent, failed again | A high repeat count suggests checking whether the reported fixes worked. |

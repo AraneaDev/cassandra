@@ -106,11 +106,11 @@ test('a changed tree is silent', async () => {
   expect(r.context).toBeUndefined()
 })
 
-test('warned then succeeded logs a false positive and forgets the record', async () => {
+test('warned then succeeded logs a success and forgets the record', async () => {
   await call('bun test', failed())
   await call('bun test', ok())
   const paths = await pathsFor(io(), cwd)
-  expect((await readStats(io(), paths)).map((s) => s.kind)).toEqual(['warned', 'false_positive'])
+  expect((await readStats(io(), paths)).map((s) => s.kind)).toEqual(['warned', 'succeeded'])
   const hash = (await fingerprint(io(), 'Bash', { command: 'bun test' }))!
   expect(await readRecord(io(), paths, hash)).toBeNull()
 })
@@ -1779,7 +1779,7 @@ test('a confirmed retest that passes forgets the record, toasts, and logs retest
   const kinds = (await readStats(io(), await pathsFor(io(), cwd))).map((e) => e.kind)
   expect(kinds).toContain('retest_cleared')
   expect(kinds).not.toContain('warned')
-  expect(kinds).not.toContain('false_positive')
+  expect(kinds).not.toContain('succeeded')
   expect(state('notice')).toBeNull()
   expect(state('confirmRetest')).toBeNull()
 })
@@ -1933,4 +1933,14 @@ test('storeOf reads and writes every pane key through that key\'s own reference'
     expect(refs).toEqual([{ op: 'set', key }, { op: 'get', key }])
   }
   expect(data.size).toBe(Object.keys(values).length)
+})
+
+test('the mod compares the previous denial and skips a changed timeout', async () => {
+  const refusal = failed('The server-side auto mode classifier gave no verdict for Bash: a hook changed this call')
+  await call('sleep 178', refusal, { timeout: 179900 })
+  const retry = await call('sleep 178', refusal, { timeout: 179900 })
+  expect(retry.r.context?.[0]).toContain('was denied')
+  expect((await call('sleep 178', ok(), { timeout: 290000 })).r.context).toBeUndefined()
+  const events = await readStats(io(), await pathsFor(io(), cwd))
+  expect(events.map(e => e.kind)).toEqual(['warned', 'same_denial'])
 })
