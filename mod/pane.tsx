@@ -74,9 +74,14 @@ type Tag = (props: Record<string, unknown>) => unknown
 export interface Elements { Box: unknown; Text: unknown; Button: unknown; Input?: unknown }
 
 /** How the pane is drawn: its colours, and whether it is in the terminal, where tab and enter work and every font is of equal widths. */
-export interface Style { set: ColourSet; isTerminal: boolean }
+export interface Style {
+  set: ColourSet
+  isTerminal: boolean
+  /** Text in a fixed width, which the terminal always has. An older Claude Code refuses it, and draws nothing over it. */
+  mono: boolean
+}
 /** Claude Code's own colours, which are right in every theme. */
-const PLAIN: Style = { set: 'claude', isTerminal: true }
+const PLAIN: Style = { set: 'claude', isTerminal: true, mono: false }
 
 // A press does nothing here: the real actions run in `ui.press` hooks keyed by element key.
 const noop = (): void => {}
@@ -517,7 +522,7 @@ export function drawPane(el: Elements, model: PaneModel, columns: number, layout
   const Button = el.Button as Tag
   // Mobile draws no text field: there the search shows what it holds as text, and is not offered.
   const Input = el.Input as Tag | undefined
-  const props = (s: Seg): Record<string, unknown> => ({ wrap: 'truncate-end', ...(style.isTerminal ? {} : { mono: true }), ...paint(s, style.set) })
+  const props = (s: Seg): Record<string, unknown> => ({ wrap: 'truncate-end', ...(style.mono ? { mono: true } : {}), ...paint(s, style.set) })
 
   const one = (s: string): unknown => <Box flexDirection="column"><Text wrap="truncate-end">{fit(s, columns)}</Text></Box>
   if (model.error) return one(model.error)

@@ -809,7 +809,7 @@ describe('the design: the blocks, the tiles, the footer and the ground', () => {
   test('the brand colours are drawn where they are asked for, and equal widths are asked for only outside the terminal', () => {
     const m = model()
     const texts = (set: 'dark' | 'light', isTerminal: boolean) =>
-      walk(pane.drawPane(el, m, 120, layoutOf(m, 120, 50), { set, isTerminal })).filter((n) => n.type === 'Text')
+      walk(pane.drawPane(el, m, 120, layoutOf(m, 120, 50), { set, isTerminal, mono: !isTerminal })).filter((n) => n.type === 'Text')
     for (const set of ['dark', 'light'] as const) {
       const colours = new Set<unknown>(Object.values(COLOURS[set]))
       for (const n of texts(set, true)) {

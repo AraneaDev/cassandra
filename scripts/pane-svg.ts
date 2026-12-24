@@ -45,7 +45,7 @@ function tree(model: PaneModel, columns: number, rows: number, extras?: PaneExtr
   g.Fragment = 'Fragment'
   try {
     // The terminal's elements, Input included, so the bar offers Search as it does there.
-    return drawPane({ Box: 'Box', Text: 'Text', Button: 'Button', Input: 'Input' }, model, columns, layoutOf(model, columns, rows, extras), { set: 'dark', isTerminal: true }) as Node
+    return drawPane({ Box: 'Box', Text: 'Text', Button: 'Button', Input: 'Input' }, model, columns, layoutOf(model, columns, rows, extras), { set: 'dark', isTerminal: true, mono: false }) as Node
   } finally {
     g.h = saved.h
     g.Fragment = saved.Fragment

@@ -13,11 +13,39 @@ import { drawnOf, type DrawnBySurface } from './drawn.ts'
 import type { CommandEvent, ModEngine, ModOn, Next, OpenArgs, PaneRenderEvent, PaneState, ToolCallEvent, ToolCallOutcome } from './engine.ts'
 import { layoutOf, type PaneExtras } from './layout.ts'
 import { chooseForPane } from './kit/colours.ts'
-import { NO_LOOK, readLook, type Look } from './kit/look.ts'
+import { NO_LOOK, readLook, type Look, type LookPort } from './kit/look.ts'
 import { drawPane, twinTarget } from './pane.tsx'
 import { onPaneInput, onPanePress, selectRow, type PaneHost } from './press.ts'
 import { retestVerdict, runRetest, type RetestHost, type Retesting } from './retest.ts'
 import { readExtras, readView, type PaneStore } from './view.ts'
+
+/**
+ * What the look is read from. An older Claude Code refuses a module that hands
+ * `$` itself to an imported function, and one that reads a variable by a name
+ * it cannot list, so each call is spelled out here.
+ */
+const lookPort = ($: ModEngine): LookPort => ({
+  config: { list: () => $.config.list() },
+  env: {
+    get: async (name: string) => {
+      switch (name) {
+        case 'COLORTERM':
+          return $.env.get('COLORTERM')
+        case 'TERM':
+          return $.env.get('TERM')
+        case 'WT_SESSION':
+          return $.env.get('WT_SESSION')
+        case 'TMUX':
+          return $.env.get('TMUX')
+        case 'CLAUDE_CODE_TMUX_TRUECOLOR':
+          return $.env.get('CLAUDE_CODE_TMUX_TRUECOLOR')
+        default:
+          return undefined
+      }
+    },
+  },
+  session: { version: () => $.session.version() },
+})
 
 /** A note owed to a loop: which boundary it crossed, and how many appends were refused. */
 export interface Owed {
@@ -321,7 +349,7 @@ async function renderPane($: ModEngine, e: PaneRenderEvent, next: Next<PaneRende
     // Not state: a render may not write it, and a press only needs this session's own drawing.
     drawn.set(e.surface ?? '', await drawnOf(io, model, layout))
     const surface = e.surface ?? 'terminal'
-    return drawPane(elements, model, columns, layout, { set: chooseForPane({ theme: look.theme, surface, depth: look.depth }), isTerminal: surface === 'terminal' })
+    return drawPane(elements, model, columns, layout, { set: chooseForPane({ theme: look.theme, surface, depth: look.depth }), isTerminal: surface === 'terminal', mono: surface !== 'terminal' && look.canScroll })
   } catch {
     return next(e)
   }
@@ -453,7 +481,7 @@ export function install(on: ModOn, wrapIo: (io: Io) => Io = (io) => io): void {
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
-    look = await readLook($)
+    look = await readLook(lookPort($))
     try {
       const io = wrapIo(modIo(hostOf($)))
       await pruneModMarkers(io)
