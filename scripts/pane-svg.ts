@@ -20,8 +20,10 @@ export const GROUND = '#10151d'
 export const FRAME = '#26303d'
 export const FONT = 'ui-monospace, SFMono-Regular, &#34;SF Mono&#34;, Menlo, Consolas, &#34;DejaVu Sans Mono&#34;, monospace'
 
-/** The colour of plain text in the dark theme. */
-const TEXT = COLOURS.dark.text!
+/** Claude Code's dark or light theme, and what a terminal in it has behind the pane. */
+export type Theme = 'dark' | 'light'
+const BEHIND = { dark: { ground: GROUND, frame: FRAME }, light: { ground: '#ffffff', frame: '#d0d7de' } }
+
 /** The edge of a block, a quarter of a cell wide: drawn as a rectangle, since fonts leave gaps between the rows. */
 const EDGE = '▎'
 
@@ -38,14 +40,14 @@ interface Node { type: string; props: Record<string, unknown>; children: unknown
 export const escapeXml = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 /** The element tree `drawPane` returns, built by a shim in place of the engine's `h`. */
-function tree(model: PaneModel, columns: number, rows: number, extras?: PaneExtras): Node {
+function tree(model: PaneModel, columns: number, rows: number, extras: PaneExtras | undefined, theme: Theme): Node {
   const g = globalThis as Record<string, unknown>
   const saved = { h: g.h, Fragment: g.Fragment }
   g.h = (type: string, props: Record<string, unknown> | null, ...children: unknown[]): Node => ({ type, props: props ?? {}, children: children.flat() })
   g.Fragment = 'Fragment'
   try {
     // The terminal's elements, Input included, so the bar offers Search as it does there.
-    return drawPane({ Box: 'Box', Text: 'Text', Button: 'Button', Input: 'Input' }, model, columns, layoutOf(model, columns, rows, extras), { set: 'dark', isTerminal: true, mono: false }) as Node
+    return drawPane({ Box: 'Box', Text: 'Text', Button: 'Button', Input: 'Input' }, model, columns, layoutOf(model, columns, rows, extras), { set: theme, isTerminal: true, mono: false }) as Node
   } finally {
     g.h = saved.h
     g.Fragment = saved.Fragment
@@ -77,8 +79,8 @@ function runsOf(n: unknown, inherited: Omit<Run, 'text'>, out: Run[]): Run[] {
 }
 
 /** The pane's rows as runs, top to bottom, each exactly `columns` cells. Throws when one is not. */
-export function paneRuns(model: PaneModel, columns: number, rows: number, extras?: PaneExtras): Run[][] {
-  const root = tree(model, columns, rows, extras)
+export function paneRuns(model: PaneModel, columns: number, rows: number, extras?: PaneExtras, theme: Theme = 'dark'): Run[][] {
+  const root = tree(model, columns, rows, extras, theme)
   const lines = root.children.map((l) => runsOf(l, {}, []))
   lines.forEach((runs, i) => {
     const w = runs.reduce((n, r) => n + cells(r.text), 0)
@@ -91,13 +93,13 @@ export function paneRuns(model: PaneModel, columns: number, rows: number, extras
 export const plain = (runs: Run[]): string => runs.map((r) => r.text).join('')
 
 /** One run's colour and weight as SVG attributes; no colour reads as the pane's text. */
-function paint(r: Run): string {
-  const fill = r.color ?? TEXT
+function paint(r: Run, theme: Theme): string {
+  const fill = r.color ?? COLOURS[theme].text!
   return r.bold === true ? `fill="${fill}" font-weight="bold"` : `fill="${fill}"`
 }
 
 /** The pane's rows as an SVG card: grounds as rectangles behind, one `<text>` per row. */
-export function svgOf(lines: Run[][], columns: number): string {
+export function svgOf(lines: Run[][], columns: number, theme: Theme = 'dark'): string {
   const width = Math.ceil(columns * CHAR_WIDTH + PAD * 2)
   const height = lines.length * LINE_HEIGHT + PAD * 2
   const top = (row: number): number => PAD + LINE_HEIGHT * row
@@ -121,25 +123,25 @@ export function svgOf(lines: Run[][], columns: number): string {
       let text = ''
       for (const ch of Array.from(r.text)) {
         const x = PAD + col * CHAR_WIDTH
-        if (ch === EDGE) drawn.push(`  <rect x="${x.toFixed(1)}" y="${top(row)}" width="${(CHAR_WIDTH / 4).toFixed(1)}" height="${LINE_HEIGHT}" fill="${r.color ?? TEXT}"/>`)
+        if (ch === EDGE) drawn.push(`  <rect x="${x.toFixed(1)}" y="${top(row)}" width="${(CHAR_WIDTH / 4).toFixed(1)}" height="${LINE_HEIGHT}" fill="${r.color ?? COLOURS[theme].text!}"/>`)
         xs.push(x.toFixed(1))
         text += ch === EDGE ? ' ' : ch
         col += cells(ch)
       }
-      return `<tspan x="${xs.join(' ')}" ${paint(r)}>${escapeXml(text)}</tspan>`
+      return `<tspan x="${xs.join(' ')}" ${paint(r, theme)}>${escapeXml(text)}</tspan>`
     }).join('')
     drawn.push(`  <text x="${PAD}" y="${top(row) + LINE_HEIGHT - 5}" xml:space="preserve">${spans}</text>`)
   })
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="${FONT}" font-size="${FONT_SIZE}">
-  <rect width="${width}" height="${height}" rx="8" fill="${GROUND}"/>
-  <rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="8" fill="none" stroke="${FRAME}"/>
+  <rect width="${width}" height="${height}" rx="8" fill="${BEHIND[theme].ground}"/>
+  <rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="8" fill="none" stroke="${BEHIND[theme].frame}"/>
 ${drawn.join('\n')}
 </svg>
 `
 }
 
 /** The pane for `model` at `columns` by `rows`, as an SVG and as its plain rows. */
-export function paneSvg(model: PaneModel, columns: number, rows: number, extras?: PaneExtras): { svg: string; text: string[] } {
-  const lines = paneRuns(model, columns, rows, extras)
-  return { svg: svgOf(lines, columns), text: lines.map(plain) }
+export function paneSvg(model: PaneModel, columns: number, rows: number, extras?: PaneExtras, theme: Theme = 'dark'): { svg: string; text: string[] } {
+  const lines = paneRuns(model, columns, rows, extras, theme)
+  return { svg: svgOf(lines, columns, theme), text: lines.map(plain) }
 }

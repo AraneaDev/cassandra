@@ -23,7 +23,10 @@
 
 Cassandra remembers failed Bash and MCP calls and permission denials per project. When Claude repeats a matching call and the project appears unchanged, Cassandra shows the earlier error. The classic hook supplies it before execution. The mod adds it to the tool result. Neither blocks the call.
 
-![A billing test warning and an expanded lint failure](docs/images/pane.svg)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/pane-light.svg">
+  <img src="docs/images/pane.svg" alt="A billing test warning and an expanded lint failure">
+</picture>
 
 ## Install
 
