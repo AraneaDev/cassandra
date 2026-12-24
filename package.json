@@ -26,7 +26,8 @@
     "fp:real": "bun run scripts/fp-harness.ts --real",
     "test:mod": "claude plugin test .",
     "validate:mod": "claude plugin validate .",
-    "check": "bun run lint && bun run lint:docs && bun run typecheck && bun run knip && bun run test:coverage",
+    "check:kit": "node scripts/check-ui-kit.mjs mod/kit",
+    "check": "bun run check:kit && bun run lint && bun run lint:docs && bun run typecheck && bun run knip && bun run test:coverage",
     "prepare": "git config core.hooksPath .githooks || true"
   },
   "devDependencies": {

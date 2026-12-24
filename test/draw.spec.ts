@@ -11,7 +11,8 @@ import { upsertRecord } from '../src/core/record.ts'
 import { nodeIo } from '../src/io/node.ts'
 import type { Io } from '../src/core/io.ts'
 import { cells, padTo } from '../mod/draw-text.ts'
-import { fullDetailRows, layoutOf, PANE_MIN_LINES, ROWS } from '../mod/layout.ts'
+import { COLOURS } from '../mod/kit/colours.ts'
+import { fullDetailRows, justWarnedRows, layoutOf, PANE_MIN_LINES, ROWS } from '../mod/layout.ts'
 
 interface Node { type: string; props: Record<string, any>; children: any[] }
 const g = globalThis as any
@@ -38,6 +39,13 @@ const drawnText = (n: Node): string => {
   const own = n.children.map((c) => (typeof c === 'string' ? c : drawnText(c))).join('')
   return n.type === 'Button' && n.props.hotkey ? `${n.props.hotkey}: ${own}` : own
 }
+
+/** What the kit's colours are in Claude Code's own theme keys, as a pane is drawn when nothing else is known. */
+const C = COLOURS.claude
+/** A drawn line without the edge of its block. */
+const inside = (t: string): string => t.replace('▎', '').trim()
+/** Whether a drawn line stands on a ground, by the ground of its texts. */
+const groundsOf = (l: Node): string[] => [...new Set(walk(l).flatMap((n) => (n.type === 'Text' && n.props.backgroundColor ? [n.props.backgroundColor as string] : [])))]
 
 const NOW = new Date()
 const iso = (minutesAgo: number): string => new Date(NOW.getTime() - minutesAgo * 60_000).toISOString()
@@ -113,89 +121,83 @@ describe('drawPane', () => {
     }
   })
 
-  test('narrow shows tab digits and no branch; medium tab names and branch; wide the commit too', () => {
+  test('narrow shows the tabs without counts and no branch; medium counts and branch; wide the commit too', () => {
     const narrow = draw(model(), 40, 15)
     expect(narrow.texts[0]).not.toContain('ci/release-please')
-    expect(narrow.texts[1]).toContain(' History⁴ ')
-    expect(narrow.texts[1]).toContain(' 2² ')
-    expect(narrow.texts[1]).not.toContain('Warnings')
+    expect(narrow.texts[1]).toMatch(/^ {2}History +Warnings +Stale +Denied +$/)
     const medium = draw(model(), 70, 30)
-    expect(medium.texts[1]).toContain('ci/release-please')
-    expect(medium.texts[1]).not.toContain('0cc107b')
-    expect(medium.texts[3]).toContain('Warnings²')
-    const wide = draw(model(), 120, 50)
-    expect(wide.texts[1]).toContain('ci/release-please · 0cc107b')
-    expect(wide.texts[3]).toMatch(/History⁴ +Warnings² +Stale¹ +Denied¹/)
+    expect(medium.texts[0]).toContain('cassandra · ci/release-please')
+    expect(medium.texts[0]).not.toContain('0cc107b')
+    expect(medium.texts[2]).toMatch(/History 4 +Warnings 2 +Stale 1 +Denied 1/)
+    expect(draw(model(), 120, 50).texts[0]).toContain('ci/release-please · 0cc107b')
   })
 
-  test('the header: the project bold, the status pill against the right edge in a status colour', () => {
+  test('the header: the mark and the name, the project, and at the right how many would warn, with its sign', () => {
     const { lines, texts } = draw(model(), 70, 30)
-    const name = walk(lines[1]!).find((n) => n.type === 'Text' && text(n).includes('cassandra'))!
-    expect([name.props.bold, name.props.color]).toEqual([true, 'text'])
-    expect(texts[1]).toEndWith(' 2 would warn   ')
-    const pill = walk(lines[1]!).find((n) => n.type === 'Text' && text(n) === ' 2 would warn ')!
-    expect([pill.props.backgroundColor, pill.props.color]).toEqual(['error', 'inverseText'])
+    expect(texts[0]).toStartWith(' 警  cassandra  ')
+    expect(texts[0]).toEndWith('✕ 2 would warn ')
+    const status = (l: Node, t: string) => walk(l).find((n) => n.type === 'Text' && text(n).includes(t))!.props.color
+    expect(status(lines[0]!, '2 would warn')).toBe(C.wrong)
     const calm = draw(model({ tabs: { history: 4, warnings: 0, stale: 4, denied: 0 } }), 70, 30)
-    const ok = walk(calm.lines[1]!).find((n) => n.type === 'Text' && text(n) === ' nothing would warn ')!
-    expect(ok.props.backgroundColor).toBe('success')
+    expect(calm.texts[0]).toContain('● nothing would warn')
+    expect(status(calm.lines[0]!, 'nothing would warn')).toBe(C.good)
   })
 
-  test('tabs are keyed Buttons, the active one on the accent ground', () => {
-    const { all } = draw(model({}, { tab: 'stale' }), 120, 50)
+  test('tabs are keyed Buttons, the open one a chip', () => {
+    const { all, texts } = draw(model({}, { tab: 'stale' }), 120, 50)
     const tabs = buttons(all).filter((b) => String(b.props.key).startsWith(pane.KEY_TAB_PREFIX))
     expect(tabs.map((b) => b.props.key)).toEqual(['tab:history', 'tab:warnings', 'tab:stale', 'tab:denied'])
-    const on = walk(tabs[2]!).find((n) => n.type === 'Text')!
-    expect(on.props.backgroundColor).toBe('suggestion')
-    expect(walk(tabs[0]!).find((n) => n.type === 'Text')!.props.backgroundColor).toBeUndefined()
-    // The card is titled after the tab it lists.
-    expect(draw(model({}, { tab: 'stale' }), 120, 50).texts.some((t) => t.includes('◷ Stale'))).toBe(true)
+    expect(groundsOf(tabs[2]!)).toEqual([C.selected!])
+    expect(groundsOf(tabs[0]!)).toEqual([])
+    // The list is titled after the tab it shows.
+    expect(texts.some((t) => t.trim().startsWith('STALE'))).toBe(true)
   })
 
-  test('counters: a framed band when medium or wide and tall, one short line when narrow, in the header when short', () => {
-    for (const columns of [70, 120]) {
-      const tall = draw(model(), columns, 50)
-      expect(tall.texts[7]!.trim()).toMatch(/^╭─+╮$/)
-      expect(tall.texts[8]).toMatch(/│ 2 +│ 4 +│ 3 +│ 1 +│/)
-      expect(tall.texts[9]).toMatch(/│ warn now +│ remembered +│ warnings today +│ cleared by retest +│/)
-      expect(tall.texts[10]!.trim()).toMatch(/^╰─+╯$/)
-      expect(tall.texts[11]!.trim()).toBe('')
-    }
-    expect(draw(model(), 40, 30).texts[7]).toContain('2 warn  4 kept  3 today  1 cleared')
-    const short = draw(model(), 70, 15)
-    expect(short.texts[0]).toContain('4 remembered')
-    expect(short.texts[2]).toContain('◷ History')
+  test('counters: four tiles side by side, two by two when narrow, in the header when short', () => {
+    const tall = draw(model(), 120, 50).texts
+    expect(tall[5]).toMatch(/▎ +WARN NOW +▎ +REMEMBERED +▎ +TODAY +▎ +CLEARED/)
+    expect(tall[7]).toMatch(/▎ +2 +▎ +4 +▎ +3 +▎ +1 /)
+    const narrow = draw(model(), 40, 30).texts
+    expect(narrow[4]).toMatch(/WARN NOW +▎ REMEMBERED/)
+    expect(narrow[7]).toMatch(/TODAY +▎ CLEARED/)
+    const short = draw(model(), 120, 15).texts
+    expect(short[0]).toContain('4 remembered · 3 today · 1 cleared')
+    expect(short[2]).toContain('HISTORY')
   })
 
-  test('card titles are set into a faint rule, the title in Claude orange, the note at the end', () => {
+  test('the list has its title in capitals, how many records it holds, and the names of its columns at the right', () => {
     const { lines, texts } = draw(model(), 70, 30)
-    const at = texts.findIndex((t) => t.includes('History ─'))
-    expect(texts[at]).toMatch(/^ {2}── ◷ History ─+ 4 records ── {2}$/)
-    const title = walk(lines[at]!).find((n) => n.type === 'Text' && text(n).trim() === 'History')!
-    expect([title.props.color, title.props.bold]).toEqual(['claude', true])
-    expect(walk(lines[at]!).find((n) => n.type === 'Text' && text(n).startsWith('──'))!.props.color).toBe('subtle')
+    const at = texts.findIndex((t) => t.includes('HISTORY'))
+    expect(texts[at]).toMatch(/^ {3}HISTORY {2}4 records +TRIES +STATE {2}$/)
+    const title = walk(lines[at]!).find((n) => n.type === 'Text' && text(n).includes('HISTORY'))!
+    expect([title.props.color, title.props.bold]).toEqual([C.second, true])
   })
 
-  test('the Just warned card takes its seven rows: its title, a blank, what ran, what matched, because, still bad, the fix', () => {
-    const m = model({ justWarned: { ...warned, fix: 'Use bun run test.' } })
-    const { texts, all } = draw(m, 70, 30)
-    const at = texts.findIndex((t) => t.includes('! Just warned'))
-    expect(texts[at]).toContain('d: Dismiss ──')
-    expect(texts[at + 1]!.trim()).toBe('')
-    expect(texts.slice(at + 2, at + ROWS.justWarned).map((t) => t.trim().split(/\s{2,}| /)[0])).toEqual(['you', 'matched', 'because', 'still', 'fix'])
-    expect(texts[at + 2]).toContain('bun test case-0')
-    expect(texts[at + 3]).toContain('the same call, 3× before')
-    // The blank row before the next card, then History.
-    expect(texts[at + ROWS.justWarned]!.trim()).toBe('')
-    expect(texts[at + ROWS.justWarned + 1]).toContain('◷ History')
-    expect(byKey(all, pane.KEY_DISMISS)?.props.hotkey).toBe('d')
-    // Without a fix note, a blank line keeps the card's rows.
-    const plain = draw(model({ justWarned: warned }), 70, 30).texts
-    const top = plain.findIndex((t) => t.includes('! Just warned'))
-    expect(plain.slice(top + 6, top + ROWS.justWarned + 1).map((t) => t.trim())).toEqual(['', ''])
-    expect(plain[top + ROWS.justWarned + 1]).toContain('◷ History')
+  test('the Just warned block says what ran, what matched, because, still bad and the fix, on an amber edge', () => {
+    const w = { ...warned, fix: 'Use bun run test.' }
+    for (const [columns, rows] of [[70, 30], [90, 50]] as const) {
+      const { lines, texts, all, layout } = draw(model({ justWarned: w }), columns, rows)
+      const at = lines.findIndex((l) => l.props.key === 'warned-0')
+      const block = lines.filter((l) => String(l.props.key).startsWith('warned-') && l.props.key !== 'warned-gap')
+      expect(block).toHaveLength(justWarnedRows(w, layout.roomy))
+      const labels = block.map((l) => text(l).replace('▎', '').trim().split(/ {2,}/)[0]).filter((t) => t !== '')
+      expect(labels).toEqual(['JUST WARNED', 'you ran', 'matched', 'because', 'still bad', 'fix'])
+      expect(block.some((l) => text(l).includes('the same call, 3× before'))).toBe(true)
+      for (const l of block) {
+        expect(groundsOf(l)).toEqual([C.panel!])
+        expect(walk(l).find((n) => n.type === 'Text' && text(n).startsWith('▎'))!.props.color).toBe(C.look)
+      }
+      // A blank row before it and after it.
+      expect(texts[at - 1]!.trim()).toBe('')
+      expect(texts[at + block.length]!.trim()).toBe('')
+      const dismiss = all.find((n) => n.type === 'Button' && String(n.props.key).endsWith(pane.KEY_DISMISS))
+      expect(dismiss?.props.hotkey).toBe('d')
+    }
+    // Without a fix note the block is a row shorter.
+    expect(justWarnedRows(warned, false)).toBe(justWarnedRows(w, false) - 1)
   })
 
-  test('day groups under bold labels, a blank line between them, the marked row tinted', () => {
+  test('day groups under bold labels, a blank line between them, the marked row lit, only the call a Button', () => {
     const { lines, texts, all } = draw(model(), 70, 30)
     const label = (name: string) => texts.findIndex((t) => t.trim() === name)
     expect(label('Today')).toBeGreaterThan(0)
@@ -204,28 +206,30 @@ describe('drawPane', () => {
     expect(walk(lines[label('Today')]!).find((n) => n.type === 'Text' && text(n).includes('Today'))!.props.bold).toBe(true)
     const rows = buttons(all).filter((b) => String(b.props.key).startsWith(pane.ROW_KEY_PREFIX))
     expect(rows.map((r) => r.props.key)).toEqual(['row:00000000ffffffff', 'row:00000001ffffffff', 'row:00000002ffffffff', 'row:00000003ffffffff'])
-    const tint = (b: Node) => walk(b).filter((n) => n.type === 'Text').every((n) => n.props.backgroundColor === 'userMessageBackground')
-    expect(rows.map(tint)).toEqual([true, false, false, false])
-    expect(text(rows[2]!)).toMatch(/×2 {2}stale +$/)
-    expect(text(rows[3]!)).toMatch(/×2 {2}denied +$/)
-    expect(text(rows[0]!)).toMatch(/^ {4}▸ 12:39 {2}bun test case-0 +×2 {4}$/)
+    expect(rows.map(text)).toEqual(['bun test case-0', 'bun test case-1', 'bun test case-2', 'bun test case-3'])
+    const drawn = (i: number) => lines.find((l) => l.props.key === `row-${row(i).hash}`)!
+    expect([0, 1, 2, 3].map((i) => groundsOf(drawn(i)).includes(C.selected!))).toEqual([true, false, false, false])
+    expect(text(drawn(0))).toMatch(/^ ▎ ✕ 12:39 {2}bun test case-0 +×2 +warns {2}$/)
+    expect(text(drawn(2))).toMatch(/● 12:39 .* ×2 +stale {2}$/)
+    expect(text(drawn(3))).toMatch(/▲ 12:39 .* ×2 +denied {2}$/)
   })
 
   test('an expanded row opens in place: why it failed, would it warn now, seen, session and the fix', () => {
-    const { texts, lines } = draw(model({}, { expanded: true }), 120, 50)
-    const at = texts.findIndex((t) => t.includes('▾ 12:39'))
-    const block = texts.slice(at + 1, at + 1 + fullDetailRows(detail))
+    const { texts, lines, layout } = draw(model({}, { expanded: true }), 120, 50)
+    const at = lines.findIndex((l) => l.props.key === `row-${row(0).hash}`)
+    const n = fullDetailRows(detail, layout.roomy)
+    const block = texts.slice(at + 1, at + 1 + n)
     for (const label of ['why it failed', 'would it warn now', 'seen', 'session', 'fix']) expect(block.some((t) => t.includes(label))).toBe(true)
-    expect(block[0]).toContain(' exit 1 ')
-    expect(block[1]).toContain('Expected: "git"  Received: "mtime"')
-    expect(block[2]).toContain('yes')
+    expect(block[1]).toContain('exit 1')
+    expect(block[2]).toContain('Expected: "git"  Received: "mtime"')
+    expect(block[3]).toContain('yes')
     expect(block.some((t) => t.includes('3 tries'))).toBe(true)
-    expect(texts[at + 1 + fullDetailRows(detail)]).toContain('▸')
-    for (const l of lines.slice(at + 1, at + 1 + fullDetailRows(detail))) expect(l.props.backgroundColor).toBe('userMessageBackground')
+    expect(lines[at + 1 + n]!.props.key).toBe(`row-${row(1).hash}`)
+    for (const l of lines.slice(at + 1, at + 1 + n)) expect(groundsOf(l)).toEqual([C.panel!])
     // Compact on a shorter pane: three rows, every label still there.
     const short = draw(model({}, { expanded: true }), 70, 12)
     expect(short.layout.detail).toBe('compact')
-    const c = short.texts.findIndex((t) => t.includes('▾'))
+    const c = short.lines.findIndex((l) => l.props.key === `row-${row(0).hash}`)
     const compact = short.texts.slice(c + 1, c + 1 + ROWS.compactDetail).join('\n')
     for (const label of ['why it failed', 'would it warn now', 'seen', 'session']) expect(compact).toContain(label)
     // Not expanded: no detail at all.
@@ -236,23 +240,24 @@ describe('drawPane', () => {
     const denied = model({ detail: { ...detail, retest: { ok: false, why: 'denied' } } }, { expanded: true })
     expect(byKey(draw(denied, 120, 50).all, pane.KEY_RETEST)).toBeUndefined()
     const ok = byKey(draw(model(), 120, 50).all, pane.KEY_RETEST)!
-    expect([text(ok), ok.props.hotkey]).toEqual(['Retest', 'r'])
+    expect([text(ok), ok.props.hotkey]).toEqual(['retest', 'r'])
   })
 
-  test('the key bar: Forget and Forget all with f and a, on its faint ground', () => {
+  test('the key bar: forget and forget all with f and a, on no ground, tab and enter left to Claude Code', () => {
     const { all, lines, texts } = draw(model(), 70, 30)
     const f = byKey(all, pane.KEY_FORGET)!
     const a = byKey(all, pane.KEY_FORGET_ALL)!
-    expect([text(f), f.props.hotkey]).toEqual(['Forget', 'f'])
-    expect([text(a), a.props.hotkey]).toEqual(['Forget all', 'a'])
-    const bar = lines.at(-1)!
-    expect([bar.props.key, bar.props.backgroundColor]).toEqual(['action-row', 'composerSidebarBackground'])
-    expect(texts.at(-1)).toContain('r: Retest  f: Forget  a: Forget all  o: Full output  h: Keys')
-    expect(draw(model(), 120, 50, { ...el, Input: 'Input' }).texts.at(-1)).toContain('r: Retest  f: Forget  a: Forget all  o: Full output  s: Search  h: Keys')
-    // Narrow, the keys that matter least give way; Forget and Forget all stay.
+    expect([text(f), f.props.hotkey]).toEqual(['forget', 'f'])
+    expect([text(a), a.props.hotkey]).toEqual(['forget all', 'a'])
+    expect(lines.at(-1)!.props.key).toBe('action-row')
+    expect(groundsOf(lines.at(-1)!)).toEqual([])
+    expect(texts.at(-1)).toContain('r: retest   f: forget   a: forget all   o: full output   h: keys')
+    const wide = draw(model(), 120, 50, { ...el, Input: 'Input' }).texts.at(-1)!
+    expect(wide).toContain('j k: move   enter: open   r: retest   f: forget   a: forget all   o: full output   s: search   h: keys')
+    // Narrow, the keys that matter least give way; forget and forget all stay.
     const narrow = draw(model(), 40, 15).texts.at(-1)!
-    expect(narrow).toContain('f: Forget  a: Forget all')
-    expect(narrow).not.toContain('Search')
+    expect(narrow).toContain('f: forget   a: forget all')
+    expect(narrow).not.toContain('search')
   })
 
   test('confirming Forget all swaps the keys for the exact count and Cancel', () => {
@@ -260,10 +265,10 @@ describe('drawPane', () => {
     const keysSeen = b.map((x) => x.props.key)
     expect(keysSeen).toContain(pane.KEY_CONFIRM)
     expect(keysSeen).not.toContain(pane.KEY_FORGET)
-    expect(text(byKey(b, pane.KEY_CONFIRM)!)).toBe('Forget all 4 records')
-    expect(text(byKey(b, pane.KEY_CANCEL)!)).toBe('Cancel')
+    expect(text(byKey(b, pane.KEY_CONFIRM)!)).toBe('forget all 4 records')
+    expect(text(byKey(b, pane.KEY_CANCEL)!)).toBe('cancel')
     const one = model({ rows: [row(0)], total: 1, hashes: [row(0).hash] }, { confirmAll: true })
-    expect(text(byKey(draw(one, 70, 30).all, pane.KEY_CONFIRM)!)).toBe('Forget all 1 record')
+    expect(text(byKey(draw(one, 70, 30).all, pane.KEY_CONFIRM)!)).toBe('forget all 1 record')
   })
 
   test('the full output opens under the detail, windowed to the pane with a count of the rest', () => {
@@ -271,8 +276,8 @@ describe('drawPane', () => {
     const { texts, layout } = draw(model({ detail: { ...detail, full } }, { expanded: true, showFull: true }), 70, 30)
     expect(texts).toHaveLength(30)
     expect(layout.full!.pages).toBeGreaterThan(1)
-    expect(texts.some((t) => t.trim() === 'full output')).toBe(true)
-    expect(texts.some((t) => t.trim() === `lines 1–${layout.full!.lines.length} of 60`)).toBe(true)
+    expect(texts.some((t) => inside(t) === 'FULL OUTPUT')).toBe(true)
+    expect(texts.some((t) => inside(t) === `lines 1–${layout.full!.lines.length} of 60`)).toBe(true)
     for (const t of texts) expect(cells(t)).toBe(70)
     // All of it when it fits, and no count.
     const small = draw(model({ detail: { ...detail, full: 'one\ntwo' } }, { expanded: true, showFull: true }), 70, 30)
@@ -297,8 +302,8 @@ describe('drawPane', () => {
       const last = layout.full!.pages - 1
       for (const [page, from, to] of [[0, 1, per], [1, per + 1, 2 * per], [last, last * per + 1, 60]] as const) {
         const { texts } = paged(page)
-        expect(texts.some((t) => t.trim() === `lines ${from}–${to} of 60`)).toBe(true)
-        expect(texts.some((t) => t.trim() === `out ${from - 1}`)).toBe(true)
+        expect(texts.some((t) => inside(t) === `lines ${from}–${to} of 60`)).toBe(true)
+        expect(texts.some((t) => inside(t) === `out ${from - 1}`)).toBe(true)
         for (const t of texts) expect(cells(t)).toBe(70)
       }
     })
@@ -314,8 +319,8 @@ describe('drawPane', () => {
       expect(offered(paged(last).all)).not.toContain(pane.KEY_NEXT_PAGE)
       // With room for both, the bar draws them.
       const wide = paged(1, 160).texts.at(-1)!
-      expect(wide).toContain('n: Next page')
-      expect(wide).toContain('p: Previous page')
+      expect(wide).toContain('n: next page')
+      expect(wide).toContain('p: previous page')
       // No paging keys while the full output is closed, or when it fits on one page.
       expect(offered(paged(0, 70, { showFull: false }).all).filter((k) => k.endsWith('-page'))).toEqual([])
       const small = model({ detail: { ...detail, full: 'one' } }, { expanded: true, showFull: true })
@@ -338,19 +343,16 @@ describe('drawPane', () => {
         const keys = lines.map((n) => String(n.props.key))
         return lines.slice(keys.indexOf('full-title'), keys.indexOf('full-more') + 1)
       }
-      expect(block(first.lines)).toHaveLength(ROWS.fullTitle + ROWS.titleGap + per + ROWS.fullMore)
+      expect(block(first.lines)).toHaveLength(ROWS.fullTitle + per + ROWS.fullMore)
       expect(block(last.lines)).toHaveLength(block(first.lines).length)
       // What follows the block starts on the same row on both pages.
       expect(last.lines.map((n) => n.props.key).indexOf('full-more')).toBe(first.lines.map((n) => n.props.key).indexOf('full-more'))
       // The padding is blank and on the same ground as the output lines.
-      const outputBg = block(last.lines)[1]!.props.backgroundColor
-      expect(outputBg).toBeDefined()
-      const pads = block(last.lines).slice(3, -1)
+      const pads = block(last.lines).slice(2, -1)
       expect(pads).toHaveLength(per - 1)
       for (const pad of pads) {
-        expect(drawnText(pad).trim()).toBe('')
-        expect(pad.props.backgroundColor).toBe(outputBg)
-        for (const n of walk(pad)) if (n.props.backgroundColor !== undefined) expect(n.props.backgroundColor).toBe(outputBg)
+        expect(inside(drawnText(pad))).toBe('')
+        expect(groundsOf(pad)).toEqual([C.panel!])
       }
       for (const { texts } of [first, last]) {
         expect(texts).toHaveLength(30)
@@ -372,7 +374,7 @@ describe('drawPane', () => {
     const { all, texts, layout } = draw(model({}, { confirmRetest: row(0).hash }), 70, 30)
     expect(layout.retest).not.toBeNull()
     expect(layout.retest).not.toBe('too-small')
-    expect(texts.some((t) => t.includes('Retest'))).toBe(true)
+    expect(texts.some((t) => t.includes('RETEST'))).toBe(true)
     expect(byKey(all, pane.KEY_RETEST_CONFIRM)).toBeDefined()
     expect(byKey(all, pane.KEY_RETEST_CANCEL)).toBeDefined()
     expect(byKey(all, 'retest-row')).toBeDefined()
@@ -399,30 +401,30 @@ describe('drawPane', () => {
     // Where the layout has no row for it, it follows the keys in the bar.
     const least = draw(model({}, { notice: 'Forgot 1.' }), 120, PANE_MIN_LINES)
     expect(least.layout.notice).toBe(false)
-    expect(least.texts.at(-1)).toContain('h: Keys  Forgot 1.')
+    expect(least.texts.at(-1)).toContain('h: keys   Forgot 1.')
   })
 
   test('more records below the window end the list with n more ↓; the tightest pane drops it, then the label and the title', () => {
     const many = Array.from({ length: 20 }, (_, i) => row(i))
     const m = model({ rows: many, total: 20 })
     const tall = draw(m, 70, 15)
-    expect(tall.texts.at(-2)).toMatch(/^ {4}\d+ more ↓ +$/)
+    expect(tall.texts.at(-2)).toMatch(/^ {3}\d+ more ↓ +$/)
     expect(tall.texts.at(-2)).toContain(`${tall.layout.list.more} more ↓`)
     const least = draw(m, 70, PANE_MIN_LINES).texts
     expect(least).toHaveLength(PANE_MIN_LINES)
-    expect(least.some((t) => t.includes('more ↓') || t.includes('◷') || t.trim() === 'Today')).toBe(false)
+    expect(least.some((t) => t.includes('more ↓') || t.includes('HISTORY') || t.trim() === 'Today')).toBe(false)
     const five = draw(m, 70, PANE_MIN_LINES + 1).texts
-    expect(five.some((t) => t.includes('◷ History'))).toBe(true)
+    expect(five.some((t) => t.includes('HISTORY'))).toBe(true)
     expect(five.some((t) => t.includes('more ↓') || t.trim() === 'Today')).toBe(false)
   })
 
   test('the package suffix stays and the call gives way; nothing is wider than the pane', () => {
     const r = row(0, { display: 'bun run test --coverage --watch', where: ' (in packages/a)' })
     const m = model({ rows: [r], total: 1 })
-    const narrow = text(byKey(draw(m, 40, 15).all, 'row:00000000ffffffff')!)
-    expect(cells(narrow)).toBe(40)
-    expect(narrow).toBe(' ▸ 12:39  bun run t… (in packages/a) ×2 ')
-    expect(text(byKey(draw(m, 120, 50).all, 'row:00000000ffffffff')!)).toContain('bun run test --coverage --watch (in packages/a)')
+    const narrow = text(byKey(draw(m, 56, 15).all, 'row:00000000ffffffff')!)
+    expect(narrow).toMatch(/^bun.*…$/)
+    expect(draw(m, 56, 15).texts.some((t) => t.includes(`${narrow} (in packages/a)`))).toBe(true)
+    expect(draw(m, 120, 50).texts.some((t) => t.includes('bun run test --coverage --watch (in packages/a)'))).toBe(true)
     for (const columns of [24, 12]) for (const t of draw(m, columns, 15).texts) expect(cells(t)).toBe(columns)
   })
 
@@ -455,8 +457,8 @@ describe('drawPane', () => {
     }
     for (const t of all.filter((n) => n.type === 'Text')) for (const c of t.children) expect(typeof c).toBe('string')
     const colours = new Set(all.flatMap((n) => [n.props.color, n.props.backgroundColor]).filter((c) => c !== undefined))
-    const theme = ['text', 'inactive', 'subtle', 'suggestion', 'userMessageBackground', 'claude', 'success', 'warning', 'error', 'inverseText', 'composerSidebarBackground']
-    for (const c of colours) expect(theme).toContain(c)
+    const theme = new Set(Object.values(C))
+    for (const c of colours) expect(theme.has(c)).toBe(true)
   })
 })
 
@@ -469,7 +471,7 @@ describe('search, the key list and the hidden twins', () => {
     return { all: walk(root), lines, texts: lines.map(drawnText), layout }
   }
 
-  test('the open search field takes the row under the History title, as wide as the row allows, at every width', () => {
+  test('the open search field takes the row under the list title, as wide as the row allows, at every width', () => {
     for (const columns of [40, 70, 120]) {
       const { all, lines, texts, layout } = drawWith(model({}, { query: 'bun' }), columns, 30, { searching: true })
       expect(layout.search).toBe('field')
@@ -481,18 +483,17 @@ describe('search, the key list and the hidden twins', () => {
       expect(field.props.value).toBe('bun')
       expect(typeof field.props.onSubmit).toBe('function')
       expect(field.props.onSubmit()).toBeUndefined()
-      const at = texts.findIndex((t) => t.includes('search'))
-      expect(texts[at - 1]!.trim()).toBe('')
-      expect(texts[at - 2]).toContain('History')
-      if (columns > 40) expect(byKey(all, pane.KEY_SEARCH_CLEAR)?.props.hotkey).toBe('x')
+      const at = lines.findIndex((l) => l.props.key === 'search')
+      expect(lines[at - 1]!.props.key).toBe('history-title')
+      const clear = byKey(all, pane.KEY_SEARCH_CLEAR) ?? byKey(all, `${pane.KEY_TWIN_PREFIX}${pane.KEY_SEARCH_CLEAR}`)
+      expect(clear?.props.hotkey).toBe('x')
     }
   })
 
-  test('an applied search shows its query and x: Clear; a pane too short for it shows neither', () => {
+  test('an applied search shows its query, and x clears it; a pane too short has no row for it', () => {
     const { texts } = drawWith(model({}, { query: 'bun test' }), 80, 30, {})
-    const line = texts.find((t) => t.includes('search'))!
-    expect(line).toContain('bun test')
-    expect(line).toContain('x: Clear')
+    expect(texts.find((t) => t.includes('search'))).toContain('bun test')
+    expect(texts.at(-1)).toContain('x: clear search')
     expect(drawWith(model({}, { query: 'bun' }), 80, 5, {}).layout.search).toBeNull()
   })
 
@@ -520,9 +521,8 @@ describe('search, the key list and the hidden twins', () => {
       const { lines, texts, layout } = drawWith(model(), columns, rows, { showKeys: true })
       expect(texts.length).toBe(rows)
       for (const t of texts) expect(cells(t)).toBe(columns)
-      const title = texts.findIndex((t) => t.includes('Keys'))
-      expect(texts[title + 1]!.trim()).toBe('')
-      expect(texts[title + 2]).toContain('fp 4.0%')
+      const title = texts.findIndex((t) => t.includes('KEYS'))
+      expect(texts[title + (layout.roomy ? 2 : 1)]).toContain('fp 4.0%')
       expect(lines.filter((l) => String(l.props.key).startsWith('keys-'))).toHaveLength(layout.keys)
     }
   })
@@ -662,16 +662,15 @@ describe('redraw cost', () => {
   }, 60_000)
 })
 
-describe('spacing and narrow counters', () => {
+describe('spacing and narrow tiles', () => {
   test('an open detail is followed by exactly one blank row before the next day group', () => {
     const m = model({ selected: row(1).hash }, { expanded: true })
-    const { texts, lines } = draw(m, 120, 50)
-    const at = texts.findIndex((t) => t.includes('▾'))
-    const end = at + 1 + fullDetailRows(detail)
-    for (const l of lines.slice(at + 1, end)) expect(l.props.backgroundColor).toBe('userMessageBackground')
-    expect(texts[end - 1]).toContain('fix')
+    const { texts, lines, layout } = draw(m, 120, 50)
+    const end = lines.findIndex((l) => l.props.key === `row-${row(1).hash}`) + 1 + fullDetailRows(detail, layout.roomy)
+    expect(lines[end - 1]!.props.key).toBe('detail-below')
+    expect(texts[end - 2]).toContain('fix')
     expect(texts[end]!.trim()).toBe('')
-    expect(lines[end]!.props.backgroundColor).toBeUndefined()
+    expect(groundsOf(lines[end]!)).toEqual([])
     expect(texts[end + 1]!.trim()).toBe('Yesterday')
   })
 
@@ -679,53 +678,44 @@ describe('spacing and narrow counters', () => {
     for (const rows of [16, 30]) {
       const { texts, layout } = draw(model({}, { confirmRetest: row(0).hash }), 70, rows)
       expect(layout.retest).not.toBe('too-small')
-      const title = texts.findIndex((t) => t.includes('↻'))
+      const title = texts.findIndex((t) => t.includes('RETEST'))
       expect(title).toBeGreaterThan(0)
       expect(texts[title - 1]!.trim()).toBe('')
       expect(texts.length).toBeLessThanOrEqual(rows)
     }
   })
 
-  test('at 40 to 55 columns all four counters show whole on their one line', () => {
-    const counts = [
-      { warnNow: 2, remembered: 4, warningsToday: 3, clearedByRetest: 1 },
-      { warnNow: 12, remembered: 140, warningsToday: 12, clearedByRetest: 10 },
-    ]
-    for (const counters of counts) {
-      for (let columns = 40; columns <= 55; columns++) {
-        const { texts, layout } = draw(model({ counters }), columns, 30)
-        expect(layout.counters).toBe('short')
-        const line = texts[7]!
-        expect(cells(line)).toBe(columns)
-        expect(line).not.toContain('…')
-        for (const n of Object.values(counters)) expect(line).toMatch(new RegExp(`(^| )${n} [a-z]`))
-        expect(line).toMatch(/cleared\s*$/)
-      }
+  test('at 40 to 63 columns the four counters stand two by two, every figure and label whole', () => {
+    for (let columns = 40; columns <= 63; columns++) {
+      const counters = { warnNow: 12, remembered: 1000, warningsToday: 123, clearedByRetest: 45 }
+      const { texts, layout } = draw(model({ counters }), columns, 30)
+      expect(layout.counters).toBe('tiles')
+      const block = texts.slice(4, 9).join('\n')
+      for (const t of ['WARN NOW', 'REMEMBERED', 'TODAY', 'CLEARED', '12', '1000', '123', '45']) expect(block).toContain(t)
+      expect(block).not.toContain('…')
     }
   })
 })
 
 test('an open detail draws exactly fullDetailRows lines, with its fix and retest lines, in every combination', () => {
-  const tinted = (d: PaneDetail) => {
-    const { texts, lines } = draw(model({ detail: d }, { expanded: true }), 120, 50)
-    const at = texts.findIndex((t) => t.includes('▾'))
-    let n = 0
-    while (lines[at + 1 + n]?.props.backgroundColor === 'userMessageBackground') n++
-    return texts.slice(at + 1, at + 1 + n)
+  const openedFor = (d: PaneDetail) => {
+    const { texts, lines, layout } = draw(model({ detail: d }, { expanded: true }), 120, 50)
+    return { roomy: layout.roomy, block: texts.filter((_, i) => String(lines[i]!.props.key).startsWith('detail-')) }
   }
   for (const fix of [null, 'Use bun run test instead.']) {
     for (const retest of [detail.retest, { ok: false, why: 'denied' } as const]) {
       const d: PaneDetail = { ...detail, fix, retest }
-      const block = tinted(d)
-      expect(block).toHaveLength(fullDetailRows(d))
+      const { block, roomy } = openedFor(d)
+      expect(block).toHaveLength(fullDetailRows(d, roomy))
       expect(block.some((t) => t.includes('Use bun run test instead.'))).toBe(fix !== null)
       expect(block.some((t) => t.includes('not offered for a denied call'))).toBe(!retest.ok)
-      expect(block.every((t) => t.trim() !== '')).toBe(true)
+      // Air above and below its lines, none between them.
+      expect(block.slice(1, -1).every((t) => inside(t) !== '')).toBe(true)
     }
   }
 })
 
-describe('the design: cards, the counter band, the footer and the ground', () => {
+describe('the design: the blocks, the tiles, the footer and the ground', () => {
   const showing = (columns: number, rows: number, extras: Partial<{ showKeys: boolean }> = {}, over: Partial<PaneModel> = {}, view: Partial<PaneView> = {}) => {
     const m = model(over, view)
     const layout = layoutOf(m, columns, rows, { searching: false, showKeys: extras.showKeys ?? false, keyRows: pane.keyListRows(m, false).length, fullPage: 0 })
@@ -733,81 +723,56 @@ describe('the design: cards, the counter band, the footer and the ground', () =>
     return { lines, keys: lines.map((l) => String(l.props.key)), texts: lines.map(drawnText), layout }
   }
 
-  test('every card has one blank row between its title and its first body row', () => {
-    for (const [columns, rows] of [[40, 40], [70, 50], [120, 60]] as const) {
-      const cards = [
+  test('roomy, every title has one blank row under it; tight, none', () => {
+    for (const [columns, rows] of [[40, 40], [70, 31], [70, 60], [120, 60]] as const) {
+      const isRoomy = columns >= 60 && rows >= 32
+      const drawnPanes = [
         showing(columns, rows, {}, { justWarned: warned, detail: { ...detail, full: 'one\ntwo' } }, { expanded: true, showFull: true }),
         showing(columns, rows, {}, {}, { confirmRetest: row(0).hash }),
         showing(columns, rows, { showKeys: true }),
       ]
-      const titles = ['warned-title', 'history-title', 'full-title', 'retest-title', 'keys-title']
-      for (const title of titles) {
-        const drawn = cards.find((c) => c.keys.includes(title))!
-        const at = drawn.keys.indexOf(title)
-        expect(drawn.texts[at + 1]!.trim()).toBe('')
-        expect(drawn.texts[at + 2]!.trim()).not.toBe('')
+      for (const title of ['JUST WARNED', 'HISTORY', 'FULL OUTPUT', 'RETEST', 'KEYS']) {
+        const drawn = drawnPanes.find((c) => c.texts.some((t) => inside(t).startsWith(title)))!
+        const at = drawn.texts.findIndex((t) => inside(t).startsWith(title))
+        expect([title, drawn.layout.roomy, inside(drawn.texts[at + 1]!) === '']).toEqual([title, isRoomy, isRoomy])
+        expect(inside(drawn.texts[at + (isRoomy ? 2 : 1)]!)).not.toBe('')
       }
     }
   })
 
-  test('medium and wide, a blank row stands before each card', () => {
-    const { keys, texts } = showing(70, 40, {}, { justWarned: warned })
-    for (const title of ['warned-title', 'history-title']) expect(texts[keys.indexOf(title) - 1]!.trim()).toBe('')
-  })
-
-  test('medium and wide, the four counters are one framed band, the tiles spread evenly', () => {
-    for (const columns of [56, 70, 99, 120]) {
-      const { lines, texts, layout } = showing(columns, 40)
-      expect(layout.counters).toBe('tiles')
-      const pad = ' '.repeat(2)
-      expect(texts[7]).toBe(`${pad}╭${'─'.repeat(columns - 6)}╮${pad}`)
-      expect(texts[10]).toBe(`${pad}╰${'─'.repeat(columns - 6)}╯${pad}`)
-      for (const at of [8, 9]) {
-        expect(texts[at]!.startsWith(`${pad}│ `)).toBe(true)
-        expect(texts[at]!.endsWith(` │${pad}`)).toBe(true)
-        expect(cells(texts[at]!)).toBe(columns)
-      }
-      // The rules between the tiles stand in the same columns on the figure and the label line.
-      const bars = (t: string) => [...t].flatMap((c, i) => (c === '│' ? [i] : []))
-      expect(bars(texts[8]!)).toHaveLength(5)
-      expect(bars(texts[8]!)).toEqual(bars(texts[9]!))
-      expect(texts[8]!.split('│').slice(1, 5).map((s) => s.trim())).toEqual(['2', '4', '3', '1'])
-      const labels = texts[9]!.split('│').slice(1, 5).map((s) => s.trim())
-      expect(labels).toEqual(columns >= 70 ? ['warn now', 'remembered', 'warnings today', 'cleared by retest'] : ['warn now', 'remembered', 'today', 'cleared'])
-      // Each tile is its label wide, the room left shared out evenly between them.
-      const slots = bars(texts[8]!).slice(1).map((b, i) => b - bars(texts[8]!)[i]! - 3)
-      const spare = slots.map((w, i) => w - cells(labels[i]!))
-      expect(Math.max(...spare) - Math.min(...spare)).toBeLessThanOrEqual(1)
-      expect(slots.reduce((a, b) => a + b, 0) + 9).toBe(columns - 8)
-      // The frame and the rules between tiles in the frame colour; the figures bold in their colours.
-      for (const at of [7, 8, 9, 10]) {
-        for (const n of walk(lines[at]!).filter((x) => x.type === 'Text' && /[╭╮╰╯│─]/.test(text(x)))) expect(n.props.color).toBe('subtle')
-      }
-      const figure = walk(lines[8]!).find((n) => n.type === 'Text' && text(n).trim() === '2')!
-      expect([figure.props.bold, figure.props.color]).toEqual([true, 'error'])
+  test('a blank row stands before each part, in a tight pane of 22 rows too', () => {
+    for (const [columns, rows] of [[70, 50], [70, 24], [40, 30]] as const) {
+      const { keys, texts } = showing(columns, rows, {}, { justWarned: warned })
+      for (const first of ['tabs', 'warned-0', 'history-title', 'action-row']) expect(texts[keys.indexOf(first) - 1]!.trim()).toBe('')
+      if (keys.includes('tiles-0')) expect(texts[keys.indexOf('tiles-0') - 1]!.trim()).toBe('')
     }
-    // Narrow keeps its one summary line.
-    const narrow = showing(40, 40)
-    expect(narrow.layout.counters).toBe('short')
-    expect(narrow.texts[7]).not.toContain('╭')
-    expect(narrow.texts[7]).toContain('2 warn')
   })
 
-  test('a tall pane spaces out the head: blank, title, blank, tabs, blank, a rule, blank, then the counters', () => {
+  test('the tiles give way before a blank row does, when the list would keep too little', () => {
+    const low = showing(70, 22, {}, { justWarned: { ...warned, fix: 'Use bun run test.' } })
+    expect([low.layout.counters, low.layout.gaps]).toEqual(['in-header', true])
+    expect(low.keys).not.toContain('tiles-0')
+    expect(low.texts[low.keys.indexOf('history-title') - 1]!.trim()).toBe('')
+  })
+
+  test('the tiles say how each counter stands: red for what would warn now, amber for today, mint for cleared', () => {
+    const edges = (l: Node) => walk(l).filter((n) => n.type === 'Text' && text(n).startsWith('▎')).map((n) => n.props.color)
+    const { lines, keys } = showing(120, 50)
+    expect(keys.filter((k) => /^tiles-\d$/.test(k))).toHaveLength(6)
+    expect(edges(lines[keys.indexOf('tiles-0')]!)).toEqual([C.wrong, C.second, C.look, C.good])
+    const none = showing(120, 50, {}, { counters: { warnNow: 0, remembered: 0, warningsToday: 0, clearedByRetest: 0 } })
+    expect(edges(none.lines[none.keys.indexOf('tiles-0')]!)).toEqual([C.good, C.second, C.second, C.second])
+  })
+
+  test('the header is the first row and the tabs stand a blank row below it; a short pane keeps them right under', () => {
     for (const columns of [40, 70, 120]) {
       const { texts } = showing(columns, 40)
-      expect(texts[0]!.trim()).toBe('')
-      expect(texts[1]).toContain('would warn')
-      expect(texts[2]!.trim()).toBe('')
-      expect(texts[3]).toContain('History⁴')
-      expect(texts[4]!.trim()).toBe('')
-      expect(texts[5]!.trim()).toMatch(/^─+$/)
-      expect(cells(texts[5]!)).toBe(columns)
-      expect(texts[6]!.trim()).toBe('')
-      expect(texts[7]).toMatch(columns >= 56 ? /╭─+╮/ : /2 warn/)
+      expect(texts[0]).toContain('would warn')
+      expect(texts[1]!.trim()).toBe('')
+      expect(texts[2]).toContain('History')
+      expect(texts[3]!.trim()).toBe('')
     }
-    // A short pane keeps the tabs right under the header.
-    expect(showing(70, 15).texts[1]).toContain('History⁴')
+    expect(showing(70, 15).texts[1]).toContain('History 4')
   })
 
   test('the key bar ends the pane at every height, filled with blank rows over a short list', () => {
@@ -826,34 +791,40 @@ describe('the design: cards, the counter band, the footer and the ground', () =>
     const { lines, keys } = showing(70, 40)
     const fill = lines.filter((l, i) => keys[i]!.startsWith('fill-'))
     expect(fill.length).toBeGreaterThan(0)
-    expect(keys.lastIndexOf(keys.filter((k) => k.startsWith('fill-')).at(-1)!)).toBe(lines.length - 2)
-    for (const l of fill) for (const n of walk(l)) expect(n.props.backgroundColor).toBeUndefined()
+    expect(keys.lastIndexOf(keys.filter((k) => k.startsWith('fill-')).at(-1)!)).toBe(lines.length - 3)
+    for (const l of fill) expect(groundsOf(l)).toEqual([])
   })
 
-  test('rows that are not tinted paint no ground: only the marked row, its detail, the pills, the tab and the bar do', () => {
-    const { lines } = showing(120, 50, {}, { justWarned: warned }, { expanded: true })
-    const tinted = new Set(['userMessageBackground', 'composerSidebarBackground'])
-    for (const l of lines) {
-      const bg = l.props.backgroundColor
-      if (bg !== undefined) expect(tinted.has(bg)).toBe(true)
-      if (bg === undefined) {
-        for (const n of walk(l)) if (n.props.backgroundColor !== undefined) expect(['error', 'success', 'suggestion']).toContain(n.props.backgroundColor)
-      }
+  test('the pane lies on the terminal\'s own ground: only the blocks, the marked row and the open tab paint one', () => {
+    const { lines, keys } = showing(120, 50, {}, { justWarned: warned }, { expanded: true })
+    for (const [i, l] of lines.entries()) {
+      const paints = /^(tiles-\d|warned-\d|detail-|tabs$)/.test(keys[i]!) || keys[i] === `row-${row(0).hash}`
+      expect([keys[i], groundsOf(l).length > 0]).toEqual([keys[i], paints])
+      for (const n of walk(l)) if (n.type === 'Box') expect(n.props.backgroundColor).toBeUndefined()
     }
     const root = pane.drawPane(el, model(), 70, layoutOf(model(), 70, 30)) as Node
     expect(root.props.backgroundColor).toBeUndefined()
   })
 
-  test('medium and wide, card body rows sit two cells further in than the title rule; narrow, level with it', () => {
-    for (const [columns, title, body] of [[40, 1, 1], [70, 2, 4], [120, 2, 4]] as const) {
-      const { keys, texts } = showing(columns, 40, {}, { justWarned: warned })
-      const lead = (k: string) => texts[keys.indexOf(k)]!.match(/^ */)![0].length
-      expect(lead('history-title')).toBe(title)
-      expect(lead('warned-title')).toBe(title)
-      expect(lead('warned-ran')).toBe(body)
-      expect(lead(`group-${row(0).hash}`)).toBe(body)
-      expect(lead(`row-${row(0).hash}`)).toBe(body)
-      expect(texts[keys.indexOf(`row-${row(0).hash}`)]!.endsWith(' '.repeat(body))).toBe(true)
+  test('the brand colours are drawn where they are asked for, and equal widths are asked for only outside the terminal', () => {
+    const m = model()
+    const texts = (set: 'dark' | 'light', isTerminal: boolean) =>
+      walk(pane.drawPane(el, m, 120, layoutOf(m, 120, 50), { set, isTerminal, mono: !isTerminal })).filter((n) => n.type === 'Text')
+    for (const set of ['dark', 'light'] as const) {
+      const colours = new Set<unknown>(Object.values(COLOURS[set]))
+      for (const n of texts(set, true)) {
+        if (text(n).trim() !== '') expect(colours.has(n.props.color)).toBe(true)
+        expect(n.props.mono).toBeUndefined()
+      }
+      expect(texts(set, false).every((n) => n.props.mono === true)).toBe(true)
+    }
+  })
+
+  test('text stands three cells inside the margin of a roomy pane, two inside that of a tight one', () => {
+    for (const [columns, rows, lead] of [[40, 40, 3], [70, 30, 3], [70, 50, 5], [120, 50, 5]] as const) {
+      const { keys, texts } = showing(columns, rows, {}, { justWarned: warned })
+      const indent = (k: string) => texts[keys.indexOf(k)]!.replace('▎', ' ').match(/^ */)![0].length
+      for (const k of ['history-title', `group-${row(0).hash}`, `row-${row(0).hash}`]) expect([columns, rows, k, indent(k)]).toEqual([columns, rows, k, lead])
     }
   })
 })

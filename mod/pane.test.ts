@@ -1,5 +1,7 @@
 import { expect, test } from 'claude-code/testing'
-import { PANE, SURFACES, failing, memoryHost, paneLines, rowKeys, sized, viewport } from './memory-host.kit.ts'
+import { CWD, PANE, SURFACES, failing, memoryHost, paneLines, rowKeys, sized, viewport } from './memory-host.kit.ts'
+import { cells } from './draw-text.ts'
+import { COLOURS } from './kit/colours.ts'
 
 
 test('the pane refuses a plugin origin, draws the remembered failure, forgets it, and asks before forgetting everything', async ($, on) => {
@@ -25,7 +27,7 @@ test('the pane refuses a plugin origin, draws the remembered failure, forgets it
     expect(keys).toContain('forget-all')
 
     await ui.press({ key: 'forget-all' })
-    expect((await ui.find({ key: 'forget-all-confirm' }))?.text).toBe('Forget all 1 record')
+    expect((await ui.find({ key: 'forget-all-confirm' }))?.text).toBe('forget all 1 record')
     await ui.press({ key: 'forget-all-cancel' })
     expect((await ui.find({ key: 'forget-all' }))?.key).toBe('forget-all')
     await ui.unmount()
@@ -43,7 +45,7 @@ test('the pane refuses a plugin origin, draws the remembered failure, forgets it
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal', viewport })
   expect((await ui.findAll({ type: 'Button' })).filter((b) => String(b.key).startsWith('row:'))).toHaveLength(2)
   await ui.press({ key: 'forget-all' })
-  expect((await ui.find({ key: 'forget-all-confirm' }))?.text).toBe('Forget all 2 records')
+  expect((await ui.find({ key: 'forget-all-confirm' }))?.text).toBe('forget all 2 records')
   await ui.press({ key: 'forget-all-confirm' })
   expect(await actionKeys(ui)).toEqual([])
   expect((await ui.find({ type: 'Text', text: /Nothing remembered/ }))?.text.trim()).toBe('Nothing remembered in this project.')
@@ -66,24 +68,21 @@ test('at every size each drawn line is exactly the pane wide and the pane fits i
       const lines = await paneLines(ui)
       expect(lines.length).toBeGreaterThan(4)
       expect(lines.length).toBeLessThanOrEqual(rows)
-      // Every glyph drawn here takes one cell, so its length is its width.
-      for (const l of lines) expect([...l].length).toBe(columns)
-      // A tall pane puts a blank row above the header and another between it and the tabs.
-      const head = rows >= 22 ? 1 : 0
-      const tabs = lines[head + (rows >= 22 ? 2 : 1)]!
-      expect(lines[head]).toContain('proj')
+      // Every glyph drawn here takes one cell but the mark, which takes two.
+      for (const l of lines) expect(cells(l)).toBe(columns)
+      // A pane of 16 rows or more puts a blank row between the header and the tabs.
+      const tabs = lines[rows >= 16 ? 2 : 1]!
+      expect(lines[0]).toContain('proj')
       if (columns === 40) {
-        expect(lines[head]).not.toContain('main')
-        expect(tabs).toContain(' History¹² ')
-        expect(tabs).toContain(' 2')
-        expect(tabs).not.toContain('Warnings')
+        expect(lines[0]).not.toContain('main')
+        expect(tabs).toMatch(/History +Warnings +Stale +Denied/)
       } else {
-        expect(lines[head]).toContain('main')
-        expect(tabs).toMatch(/History¹² +Warnings¹² +Stale⁰ +Denied⁰/)
+        expect(lines[0]).toContain('main')
+        expect(tabs).toMatch(/History 12 +Warnings 12 +Stale 0 +Denied 0/)
       }
-      if (columns === 120) expect(lines[head]).toContain('main · 0cc107b')
-      expect(lines[head]).toContain('12 would warn')
-      expect(lines.at(-1)).toContain('f: Forget  a: Forget all')
+      if (columns === 120) expect(lines[0]).toContain('main · 0cc107b')
+      expect(lines[0]).toContain('12 would warn')
+      expect(lines.at(-1)).toContain('f: forget   a: forget all')
       await ui.unmount()
     }
   }
@@ -106,26 +105,26 @@ test('a warned call draws the Just warned card with the call; Dismiss and forget
   failing(on)
   await $.tool.call({ tool: 'Bash', command: 'false # warn me' })
   let ui = await $.ui.mount({ ...PANE, surface: 'terminal', viewport })
-  expect((await paneLines(ui)).join('\n')).not.toContain('Just warned')
+  expect((await paneLines(ui)).join('\n')).not.toContain('JUST WARNED')
   await ui.unmount()
 
   // The same call again: Cassandra warns, and the pane shows what was run.
   await $.tool.call({ tool: 'Bash', command: 'false # warn me' })
   ui = await $.ui.mount({ ...PANE, surface: 'terminal', viewport })
   let lines = await paneLines(ui)
-  expect(lines.some((l) => l.includes('Just warned'))).toBe(true)
+  expect(lines.some((l) => l.includes('JUST WARNED'))).toBe(true)
   expect(lines.find((l) => l.includes('you ran'))).toContain('false # warn me')
   await ui.press({ key: 'dismiss' })
-  expect((await paneLines(ui)).join('\n')).not.toContain('Just warned')
+  expect((await paneLines(ui)).join('\n')).not.toContain('JUST WARNED')
   await ui.unmount()
 
   // Warned again, then the record is forgotten: the card goes with it (Review Focus 5).
   await $.tool.call({ tool: 'Bash', command: 'false # warn me' })
   ui = await $.ui.mount({ ...PANE, surface: 'terminal', viewport })
-  expect((await paneLines(ui)).join('\n')).toContain('Just warned')
+  expect((await paneLines(ui)).join('\n')).toContain('JUST WARNED')
   await ui.press({ key: 'forget' })
   lines = await paneLines(ui)
-  expect(lines.join('\n')).not.toContain('Just warned')
+  expect(lines.join('\n')).not.toContain('JUST WARNED')
   expect(await rowKeys(ui)).toEqual([])
   await ui.unmount()
 })
@@ -152,7 +151,7 @@ test('the tab digits ride on hidden twins: 2 lists only the rows that would warn
     await ui.press({ key: 'tab:history' })
     expect(await rowKeys(ui)).toHaveLength(2)
     // Every line is still the pane's width: the twins draw nothing.
-    for (const l of await paneLines(ui)) expect([...l].length).toBe(80)
+    for (const l of await paneLines(ui)) expect(cells(l)).toBe(80)
     await ui.unmount()
   }
 })
@@ -172,7 +171,7 @@ test('j moves the marker down and Enter on the marked row opens it in place; k m
   let lines = await paneLines(ui)
   const at = lines.findIndex((l) => l.includes('false # older'))
   expect(lines[at + 1]).toContain('why it failed')
-  expect(lines.some((l) => l.includes('false # newer') && l.includes('▸'))).toBe(true)
+  expect(lines.some((l) => l.includes('false # newer'))).toBe(true)
   // Enter again closes it.
   await ui.press({ key: keys[1]! })
   expect((await paneLines(ui)).join('\n')).not.toContain('why it failed')
@@ -193,7 +192,7 @@ test('an expanded row with a fix note shows the fix line', async ($, on) => {
   const [key] = await rowKeys(ui)
   await ui.press({ key: key! })
   const lines = await paneLines(ui)
-  expect(lines.some((l) => /^\s+fix\s+\S/.test(l))).toBe(true)
+  expect(lines.some((l) => /^\s*▎?\s+fix\s+\S/.test(l))).toBe(true)
   await ui.unmount()
 })
 
@@ -223,7 +222,7 @@ test('s opens the search; Enter applies it, x clears it; Forget all still forget
   await ui.input({ key: 'search-field', text: 'npm' })
   expect(await rowKeys(ui)).toHaveLength(1)
   await ui.press({ key: 'forget-all' })
-  expect((await ui.find({ key: 'forget-all-confirm' }))?.text).toBe('Forget all 3 records')
+  expect((await ui.find({ key: 'forget-all-confirm' }))?.text).toBe('forget all 3 records')
   await ui.press({ key: 'forget-all-confirm' })
   expect(await rowKeys(ui)).toEqual([])
   await ui.unmount()
@@ -245,12 +244,11 @@ test('h opens the key list, rates first, within the pane; h again closes it', as
     await ui.press({ key: help })
     const lines = await paneLines(ui)
     expect(lines.length).toBeLessThanOrEqual(rows)
-    for (const l of lines) expect([...l].length).toBe(columns)
-    const title = lines.findIndex((l) => l.includes('Keys'))
+    for (const l of lines) expect(cells(l)).toBe(columns)
+    const title = lines.findIndex((l) => l.includes('KEYS'))
     expect(title).toBeGreaterThan(0)
-    // A blank row under the title, then the rates.
-    expect(lines[title + 1]!.trim()).toBe('')
-    expect(lines[title + 2]).toContain('No warning raised yet, so no rates.')
+    // The rates come first.
+    expect(lines[title + 1]).toContain('No warning raised yet, so no rates.')
     expect(await rowKeys(ui)).not.toHaveLength(0)
     await ui.press({ key: help })
     expect((await paneLines(ui)).join('\n')).not.toContain('No warning raised yet')
@@ -267,7 +265,7 @@ test('n and p page through the full output, its note counting the lines shown, a
   await ui.press({ key: 'full' })
   const note = async (): Promise<[number, number, number]> => {
     const lines = await paneLines(ui)
-    for (const l of lines) expect([...l].length).toBe(lines[0]!.length)
+    for (const l of lines) expect(cells(l)).toBe(cells(lines[0]!))
     const m = lines.map((l) => /lines (\d+)–(\d+) of (\d+)/.exec(l)).find((x) => x !== null)
     expect(m).toBeDefined()
     return [Number(m![1]), Number(m![2]), Number(m![3])]
@@ -279,7 +277,7 @@ test('n and p page through the full output, its note counting the lines shown, a
 
   await ui.press({ key: 'next-page' })
   expect(await note()).toEqual([to + 1, 2 * to, 71])
-  expect((await paneLines(ui)).some((l) => l.trim() === `line ${to}`)).toBe(true)
+  expect((await paneLines(ui)).some((l) => l.replace('▎', '').trim() === `line ${to}`)).toBe(true)
   expect((await ui.find({ key: 'prev-page' }))?.props.hotkey).toBe('p')
 
   await ui.press({ key: 'prev-page' })
@@ -293,4 +291,44 @@ test('n and p page through the full output, its note counting the lines shown, a
   await pressKey('full')
   expect(await note()).toEqual([1, to, 71])
   await ui.unmount()
+})
+
+test('a question takes the keyboard to its cancel, and cancel gives it back to the key that asked', async ($, on) => {
+  memoryHost(on)
+  failing(on)
+  const moved: string[] = []
+  const seen = on as unknown as (event: string, matcher: object, hook: (_$: unknown, e: { element?: string }) => Promise<object>) => void
+  seen('ui.focus', { plugin: 'cassandra' }, async (_$, e) => {
+    if (e.element !== undefined) moved.push(e.element)
+    return {}
+  })
+  await $.tool.call({ tool: 'Bash', command: 'false # ask' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal', viewport })
+  for (const key of ['forget-all', 'forget-all-cancel', 'retest', 'retest-cancel']) await ui.press({ key })
+  expect(moved).toEqual(['forget-all-cancel', 'forget-all', 'retest-cancel', 'retest'])
+  await ui.unmount()
+})
+
+test('the pane follows the theme: the brand colours in dark and light, Claude Code\'s own in any other', async ($, on) => {
+  memoryHost(on)
+  failing(on)
+  const h = on as unknown as (event: string, hook: (_$: unknown, e: { name?: string; value?: unknown }) => Promise<object>) => void
+  h('config.list', async () => ({ value: [{ key: 'theme', value: 'dark' }] }))
+  h('session.start', async () => ({ cwd: CWD }))
+  h('config.set', async (_$, e) => ({ value: e.value }))
+  h('session.version', async () => ({ value: { version: '2.1.358' } }))
+  await $.tool.call({ tool: 'Bash', command: 'false # colours' })
+  const colourOf = async (): Promise<unknown> => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal', viewport })
+    const mark = await ui.find({ type: 'Text', text: /警/ })
+    await ui.unmount()
+    return mark?.props.color
+  }
+  expect(await colourOf()).toBe(COLOURS.claude.accent)
+  await $.session.start({ source: 'startup', cwd: CWD } as never)
+  expect(await colourOf()).toBe(COLOURS.dark.accent)
+  await $.config.set({ key: 'theme', value: 'light' } as never)
+  expect(await colourOf()).toBe(COLOURS.light.accent)
+  await $.config.set({ key: 'theme', value: 'light-daltonized' } as never)
+  expect(await colourOf()).toBe(COLOURS.claude.accent)
 })

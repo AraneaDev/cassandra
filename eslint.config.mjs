@@ -12,7 +12,7 @@ const EXPORTED_DECLARATIONS = [
 ]
 
 export default tseslint.config(
-  { ignores: ['node_modules/**', 'website/.vitepress/dist/**', 'website/.vitepress/cache/**', 'dist/**', 'coverage/**', 'docs/**', '.claude-plugin/types/**'] },
+  { ignores: ['node_modules/**', 'website/.vitepress/dist/**', 'website/.vitepress/cache/**', 'dist/**', 'coverage/**', 'docs/**', '.claude-plugin/types/**', 'mod/kit/**', 'scripts/check-ui-kit.mjs'] },
 
   js.configs.recommended,
   ...tseslint.configs.recommended,

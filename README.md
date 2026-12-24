@@ -11,7 +11,7 @@
 [![Release](https://img.shields.io/github/v/release/AraneaDev/cassandra?label=release)](https://github.com/AraneaDev/cassandra/releases)
 [![Tool page](https://img.shields.io/badge/tool%20page-aranea.dev-0b7285)](https://aranea.dev/tools/cassandra)
 [![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/cassandra/ci.yml?label=CI)](https://github.com/AraneaDev/cassandra/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-767%20passing-2b8a3e)](test/)
+[![Tests](https://img.shields.io/badge/tests-769%20passing-2b8a3e)](test/)
 [![License](https://img.shields.io/github/license/AraneaDev/cassandra?label=license&color=yellow)](./LICENSE)
 [![Language](https://img.shields.io/github/languages/top/AraneaDev/cassandra)](https://github.com/AraneaDev/cassandra)
 [![Last commit](https://img.shields.io/github/last-commit/AraneaDev/cassandra?label=last%20commit)](https://github.com/AraneaDev/cassandra/commits/main)
@@ -23,7 +23,10 @@
 
 Cassandra remembers failed Bash and MCP calls and permission denials per project. When Claude repeats a matching call and the project appears unchanged, Cassandra shows the earlier error. The classic hook supplies it before execution. The mod adds it to the tool result. Neither blocks the call.
 
-![A billing test warning and an expanded lint failure](docs/images/pane.svg)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/pane-light.svg">
+  <img src="docs/images/pane.svg" alt="A billing test warning and an expanded lint failure">
+</picture>
 
 ## Install
 

@@ -16,6 +16,9 @@
     "mod/**/*.ts",
     "mod/**/*.tsx"
   ],
+  "ignore": [
+    "mod/kit/**"
+  ],
   "ignoreDependencies": [
     "claude-code"
   ]

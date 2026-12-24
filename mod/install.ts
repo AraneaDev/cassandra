@@ -12,10 +12,40 @@ import { TRACKED, outcomeOf, toolInput } from './calls.ts'
 import { drawnOf, type DrawnBySurface } from './drawn.ts'
 import type { CommandEvent, ModEngine, ModOn, Next, OpenArgs, PaneRenderEvent, PaneState, ToolCallEvent, ToolCallOutcome } from './engine.ts'
 import { layoutOf, type PaneExtras } from './layout.ts'
+import { chooseForPane } from './kit/colours.ts'
+import { NO_LOOK, readLook, type Look, type LookPort } from './kit/look.ts'
 import { drawPane, twinTarget } from './pane.tsx'
 import { onPaneInput, onPanePress, selectRow, type PaneHost } from './press.ts'
 import { retestVerdict, runRetest, type RetestHost, type Retesting } from './retest.ts'
 import { readExtras, readView, type PaneStore } from './view.ts'
+
+/**
+ * What the look is read from. An older Claude Code refuses a module that hands
+ * `$` itself to an imported function, and one that reads a variable by a name
+ * it cannot list, so each call is spelled out here.
+ */
+const lookPort = ($: ModEngine): LookPort => ({
+  config: { list: () => $.config.list() },
+  env: {
+    get: async (name: string) => {
+      switch (name) {
+        case 'COLORTERM':
+          return $.env.get('COLORTERM')
+        case 'TERM':
+          return $.env.get('TERM')
+        case 'WT_SESSION':
+          return $.env.get('WT_SESSION')
+        case 'TMUX':
+          return $.env.get('TMUX')
+        case 'CLAUDE_CODE_TMUX_TRUECOLOR':
+          return $.env.get('CLAUDE_CODE_TMUX_TRUECOLOR')
+        default:
+          return undefined
+      }
+    },
+  },
+  session: { version: () => $.session.version() },
+})
 
 /** A note owed to a loop: which boundary it crossed, and how many appends were refused. */
 export interface Owed {
@@ -297,7 +327,7 @@ async function openPane($: ModEngine): Promise<{ text: string; exitCode: number 
  * the error line; a drawing that fails falls back to what lies beneath. Never throws
  * of its own.
  */
-async function renderPane($: ModEngine, e: PaneRenderEvent, next: Next<PaneRenderEvent, unknown>, wrapIo: (io: Io) => Io, drawn: DrawnBySurface): Promise<unknown> {
+async function renderPane($: ModEngine, e: PaneRenderEvent, next: Next<PaneRenderEvent, unknown>, wrapIo: (io: Io) => Io, drawn: DrawnBySurface, look: Look): Promise<unknown> {
   try {
     const columns = e.props.bodyColumns ?? e.viewport?.columns ?? 80
     const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 24
@@ -318,7 +348,8 @@ async function renderPane($: ModEngine, e: PaneRenderEvent, next: Next<PaneRende
     const layout = layoutOf(model, columns, bodyRows, extras)
     // Not state: a render may not write it, and a press only needs this session's own drawing.
     drawn.set(e.surface ?? '', await drawnOf(io, model, layout))
-    return drawPane(elements, model, columns, layout)
+    const surface = e.surface ?? 'terminal'
+    return drawPane(elements, model, columns, layout, { set: chooseForPane({ theme: look.theme, surface, depth: look.depth }), isTerminal: surface === 'terminal', mono: surface !== 'terminal' && look.canScroll })
   } catch {
     return next(e)
   }
@@ -445,8 +476,12 @@ export function install(on: ModOn, wrapIo: (io: Io) => Io = (io) => io): void {
     return true
   }
 
+  // What the pane's colours follow: the theme and what the terminal can show. Read again at each open.
+  let look: Look = NO_LOOK
+
   on('session.start', async ($, e, next) => {
     const started = await next(e)
+    look = await readLook(lookPort($))
     try {
       const io = wrapIo(modIo(hostOf($)))
       await pruneModMarkers(io)
@@ -541,7 +576,17 @@ export function install(on: ModOn, wrapIo: (io: Io) => Io = (io) => io): void {
   const drawn: DrawnBySurface = new Map()
   // The retests the pane started, until the tracked hook below has settled each one.
   const retesting: Retesting = new Map()
-  on('ui.render', { component: 'Pane', requestId: PANE_ID }, async ($, e, next) => renderPane($, e, next, wrapIo, drawn))
+  on('ui.render', { component: 'Pane', requestId: PANE_ID }, async ($, e, next) => renderPane($, e, next, wrapIo, drawn, look))
+
+  // Another theme picked while the pane is open: its colours follow.
+  on('config.set', { key: 'theme' }, async ($, e, next) => {
+    const done = await next(e)
+    if (done.deny === undefined && typeof done.value === 'string') {
+      look = { ...look, theme: done.value }
+      await bumpRev($).catch(() => undefined)
+    }
+    return done
+  })
 
   // Presses and focus moves run one at a time, in order, so a Forget reads the selection
   // the press or the move before it left.

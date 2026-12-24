@@ -48,7 +48,8 @@ export interface OpenArgs {
 
 /** The slice of `$` the hooks use: the core's, the session's identity and its append, tool registration, state and the pane. */
 export type ModEngine = ModHost & {
-  session: { id(): Promise<string>; cwd(): Promise<string>; append(args: AppendArgs): Promise<AppendResult>; surfaces(): Promise<readonly string[]> }
+  config: { list(): Promise<readonly { key: string; value?: unknown }[]> }
+  session: { id(): Promise<string>; cwd(): Promise<string>; append(args: AppendArgs): Promise<AppendResult>; surfaces(): Promise<readonly string[]>; version(): Promise<{ version: string }> }
   tool: {
     register(spec: { name: string; description: string; inputSchema?: Record<string, unknown> }): Promise<unknown>
     check(args: { tool: string; input: unknown }): Promise<{ decision: 'allow' | 'ask' | 'deny' }>
@@ -67,6 +68,11 @@ export type ModEngine = ModHost & {
     toast(text: string): void
   }
 }
+
+/** A `config.set` input and result, as far as the mod reads them. */
+export interface ConfigEvent { key: string; value?: unknown }
+/** What came of it: the value now set, or the refusal. */
+export interface ConfigOutcome { deny?: string; value?: unknown }
 
 /** Which site the pane hooks match: the one pane this plugin opens. */
 export interface PaneMatcher {
@@ -177,5 +183,6 @@ export interface ModOn {
   (event: 'ui.render', matcher: PaneMatcher, hook: ($: ModEngine, e: PaneRenderEvent, next: Next<PaneRenderEvent, unknown>) => Promise<unknown>): unknown
   (event: 'ui.press', matcher: PaneMatcher, hook: ($: ModEngine, e: PressEvent, next: Next<PressEvent, unknown>) => Promise<unknown>): unknown
   (event: 'ui.input', matcher: PaneMatcher, hook: ($: ModEngine, e: InputEvent, next: Next<InputEvent, unknown>) => Promise<unknown>): unknown
+  (event: 'config.set', matcher: { key: string }, hook: ($: ModEngine, e: ConfigEvent, next: Next<ConfigEvent, ConfigOutcome>) => Promise<ConfigOutcome>): unknown
   (event: 'ui.focus', matcher: PaneMatcher, hook: ($: ModEngine, e: FocusEvent, next: Next<FocusEvent, unknown>) => Promise<unknown>): unknown
 }

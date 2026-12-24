@@ -3,7 +3,8 @@ preload = ["./test/support/preload.ts"]
 root = "test"
 coverageSkipTestFiles = true
 coverageReporter = ["text"]
-coveragePathIgnorePatterns = ["test/**", "scripts/**"]
+# mod/kit is a copy; its tests are in aranea-marketplace.
+coveragePathIgnorePatterns = ["test/**", "scripts/**", "mod/kit/**"]
 
 [test.coverageThreshold]
 lines = 0.90

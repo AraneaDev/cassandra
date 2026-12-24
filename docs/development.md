@@ -15,7 +15,11 @@ The images are drawn by the pane's own code, not captured from a session.
 `scripts/readme-images.ts` stages a demo project, `acme-api`, in memory with a fixed clock,
 then renders it through `paneModel`, `layoutOf` and `drawPane` (`scripts/pane-svg.ts`) and
 runs `cassandra stats` against it (`scripts/terminal-svg.ts`). Each pane row is one line of
-SVG text, in the theme's colours.
+SVG text, in the colours of the dark theme.
+
+The pane is drawn with the AraneaDev UI kit in `mod/kit/`, a copy from
+[aranea-marketplace](https://github.com/AraneaDev/aranea-marketplace). Change it there and
+copy it again; `bun run check:kit` fails when it was changed here.
 
 ## Two front ends
 

@@ -162,6 +162,8 @@ async function write(name: string, svg: string, text: string[]): Promise<void> {
 const hero = await paneModel(io, PROJECT, { ...VIEW, selected: hashes.lint!, expanded: true, lastWarning: warned }, SESSION)
 const wide = paneSvg(hero, 120, 35)
 await write('pane.svg', wide.svg, wide.text)
+const light = paneSvg(hero, 120, 35, undefined, 'light')
+await write('pane-light.svg', light.svg, light.text)
 
 // The same pane at phone width, where the tabs fall back to digits and the counters to one line.
 const narrow = paneSvg(hero, 44, 33)

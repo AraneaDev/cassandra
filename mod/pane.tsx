@@ -1,6 +1,12 @@
-import type { PaneDetail, PaneModel, PaneRow, PaneTab } from '../src/core/pane.ts'
+import type { PaneDetail, PaneModel, PaneRow, PaneTab, RowState } from '../src/core/pane.ts'
 import { cells, fit, padTo, spaces } from './draw-text.ts'
-import { FULL_INDENT_CELLS, RETEST_LABEL_CELLS, ROWS, cardPadOf, fullDetailRows, padOf, type PaneLayout } from './layout.ts'
+import type { ColourSet, Tone } from './kit/colours.ts'
+import { paint } from './kit/paint.ts'
+import {
+  clip, columns as columnsOf, footer, groups, header, MARKS, panel, roomIn, SIGNS, sizeOf, spread, STATE_TONES, table, tabs, tiles,
+  type PanelRow, type Segment, type State,
+} from './kit/parts.ts'
+import { FULL_INDENT_CELLS, RETEST_LABEL_CELLS, blockRows, marginOf, roomyTiles, widthOf, type PaneLayout } from './layout.ts'
 
 export { fit } from './draw-text.ts'
 
@@ -47,31 +53,10 @@ export const KEY_SEARCH_FIELD = 'search-field'
 /** Key of the button that clears the search. */
 export const KEY_SEARCH_CLEAR = 'search-clear'
 
-// Every colour is a Claude Code theme key, so the pane follows the person's theme.
-/** Headings and the call's own text. */
-const HEADING = 'text'
-/** Secondary text: labels, times, notes. */
-const SECONDARY = 'inactive'
-/** Rules, and the frame of the counter band. */
-const FAINT = 'subtle'
-/** The active tab's ground. */
-const ACCENT = 'suggestion'
-/** The marked row's and its detail's ground. */
-const MARKED_BG = 'userMessageBackground'
-/** Card titles. */
-const TITLE = 'claude'
-/** Text on a solid fill: the status pill, the active tab, the exit chip. */
-const ON_FILL = 'inverseText'
-/** The footer key bar's ground. */
-const BAR_BG = 'composerSidebarBackground'
-const SUCCESS = 'success'
-const WARNING = 'warning'
-const ERROR = 'error'
-
 /** The one line a body too short for the pane shows. */
 const TOO_SHORT = 'Pane too short; make the window taller.'
 
-/** The tabs in order, with the digit that names each on a narrow pane. */
+/** The tabs in order, with the digit that opens each. */
 const TABS: ReadonlyArray<{ id: PaneTab; name: string; digit: string }> = [
   { id: 'history', name: 'History', digit: '1' },
   { id: 'warnings', name: 'Warnings', digit: '2' },
@@ -79,86 +64,56 @@ const TABS: ReadonlyArray<{ id: PaneTab; name: string; digit: string }> = [
   { id: 'denied', name: 'Denied', digit: '4' },
 ]
 
+/** How a record stands: one that would warn now is wrong, a denial is worth a look, a stale one says nothing now. */
+const STATE_OF: Record<RowState, State> = { warns: 'wrong', denied: 'look', stale: 'neutral' }
+
 /** An engine element constructor, called through the JSX factory. */
 type Tag = (props: Record<string, unknown>) => unknown
 
 /** The engine's elements, resolved from `$.ui.resolve`. */
 export interface Elements { Box: unknown; Text: unknown; Button: unknown; Input?: unknown }
 
+/** How the pane is drawn: its colours, and whether it is in the terminal, where tab and enter work and every font is of equal widths. */
+export interface Style {
+  set: ColourSet
+  isTerminal: boolean
+  /** Text in a fixed width, which the terminal always has. An older Claude Code refuses it, and draws nothing over it. */
+  mono: boolean
+}
+/** Claude Code's own colours, which are right in every theme. */
+const PLAIN: Style = { set: 'claude', isTerminal: true, mono: false }
+
 // A press does nothing here: the real actions run in `ui.press` hooks keyed by element key.
 const noop = (): void => {}
 
 /**
- * A run of text in one style; a Button when it carries `press` (out of sight when `hidden`,
- * there only for its hotkey); a text field `text`'s cells wide when it carries `field`.
+ * A run of text in one style, of the UI kit. `press` is the key of the Button it is. A
+ * `twin` is a Button out of sight, there only for its hotkey; a `field` is a text field as
+ * wide as its text.
  */
-interface Seg {
-  text: string; color?: string; bg?: string; bold?: boolean
-  press?: { key: string; hotkey?: string; label?: string }; hidden?: true
-  field?: { key: string; value: string; placeholder: string }
+interface Seg extends Segment<string> {
+  twin?: { label: string }
+  field?: { value: string; placeholder: string }
 }
-/** One drawn line: its segments across the pane, the ground under all of it, and the Button the whole line is. */
-interface Line { key: string; segs: Seg[]; bg?: string; button?: string }
+type Cells = Seg[]
+/** One drawn line: its key and its segments between the pane's margins. */
+interface Line { key: string; segs: Cells }
 
-const width = (segs: readonly Seg[]): number => segs.reduce((n, s) => n + cells(s.text), 0)
-const blankLine = (key: string): Line => ({ key, segs: [] })
+/** Where everything stands: the pane's columns, its margin, the room between, the room for a block's text, and the setting. */
+interface Frame { columns: number; margin: number; width: number; room: number; roomy: boolean }
 
-/** A pressable segment: its text is what a plain Button draws, `k: label` with a hotkey. */
-function key(id: string, label: string, hotkey?: string): Seg {
-  return { text: hotkey === undefined ? label : `${hotkey}: ${label}`, press: { key: id, ...(hotkey === undefined ? {} : { hotkey }) } }
-}
-
-/** Segments cut to `room` cells: the text crossing the edge ends in `…`; a Button is never cut, it is dropped whole. */
-function clip(segs: readonly Seg[], room: number): Seg[] {
-  const out: Seg[] = []
-  let used = 0
-  for (const s of segs) {
-    const w = cells(s.text)
-    if (used + w <= room) {
-      out.push(s)
-      used += w
-      continue
-    }
-    if (s.press === undefined && room - used > 0) out.push({ ...s, text: fit(s.text, room - used) })
-    break
-  }
-  return out
+function frameFor(columns: number, roomy: boolean): Frame {
+  const width = widthOf(columns, roomy)
+  return { columns, margin: marginOf(columns, roomy), width, room: roomIn(width, { roomy }), roomy }
 }
 
-/** `left`, then `right` against the right edge of `room`; without room for both, `left` alone, cut. */
-function spread(left: Seg[], right: Seg[], room: number): Seg[] {
-  const gap = room - width(left) - width(right)
-  return gap >= 0 ? [...left, { text: spaces(gap) }, ...right] : clip(left, room)
-}
+const blank = (key: string): Line => ({ key, segs: [] })
+const keyed = (prefix: string, rows: Cells[]): Line[] => rows.map((segs, i) => ({ key: `${prefix}-${i}`, segs }))
+/** A Button out of sight: it takes no cells. */
+const twin = (key: string, label: string, hotkey: string): Seg => ({ text: '', press: key, key, hotkey, twin: { label } })
+/** A label padded to its column, quiet, then its value. */
+const field = (label: string, labelWidth: number, value: Cells): Cells => [{ text: padTo(label, labelWidth), tone: 'quiet' }, ...value]
 
-/** `segs` joined by `gap` cells. */
-const joined = (groups: Seg[][], gap: number): Seg[] => groups.flatMap((g, i) => (i === 0 ? g : [{ text: spaces(gap) }, ...g]))
-
-/** How the pane is laid across its width: the cells either side, and the room between. */
-interface Frame { columns: number; pad: number; inner: number }
-
-/** A frame `pad` cells in from either edge of a pane `columns` wide. */
-const frameOf = (columns: number, pad: number): Frame => ({ columns, pad, inner: Math.max(0, columns - 2 * pad) })
-
-/** The pane's two frames: its own (header, tabs, title rules, the band, the bar) and its cards' body rows. */
-interface Frames { pane: Frame; body: Frame }
-
-/** A line of `segs` set in from either edge, cut and padded to exactly the pane's width. */
-function line(f: Frame, key: string, segs: Seg[], over: Pick<Line, 'bg' | 'button'> = {}): Line {
-  const body = clip(segs, f.inner)
-  const all = [{ text: spaces(f.pad) }, ...body, { text: spaces(f.columns - f.pad - width(body)) }]
-  return { key, segs: over.bg === undefined ? all : all.map((s) => (s.bg === undefined ? { ...s, bg: over.bg } : s)), ...over }
-}
-
-/** `lines` made exactly `n` long: blank lines added, or the last ones dropped. */
-function exactly(f: Frame, prefix: string, lines: Line[], n: number, bg?: string): Line[] {
-  const out = lines.slice(0, n)
-  while (out.length < n) out.push(line(f, `${prefix}-pad-${out.length}`, [], bg === undefined ? {} : { bg }))
-  return out
-}
-
-const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹'
-const superscript = (n: number): string => String(n).replace(/\d/g, (d) => SUPERSCRIPT[Number(d)]!)
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 const two = (n: number): string => String(n).padStart(2, '0')
 
@@ -174,88 +129,72 @@ function stamp(iso: string): string {
   return Number.isNaN(d.getTime()) ? '' : `${two(d.getMonth() + 1)}-${two(d.getDate())} ${clock(iso)}`
 }
 
-/**
- * A card's title set into a rule: `── ◷ History ───…─── 7 records ──`, the title in Claude's
- * orange, the rule faint. The note goes first when the width is short, then the rule.
- */
-function titleRule(f: Frame, key: string, glyph: Seg, title: string, note: Seg[]): Line {
-  const head: Seg[] = [{ text: '── ', color: FAINT }, glyph, { text: ' ' }, { text: title, color: TITLE, bold: true }, { text: ' ' }]
-  const tail: Seg[] = note.length > 0 ? [{ text: ' ' }, ...note, { text: ' ──', color: FAINT }] : [{ text: '──', color: FAINT }]
-  const withNote = f.inner - width(head) - width(tail)
-  if (withNote >= 1) return line(f, key, [...head, { text: '─'.repeat(withNote), color: FAINT }, ...tail])
-  const bare = f.inner - width(head)
-  if (bare >= 1) return line(f, key, [...head, { text: '─'.repeat(bare), color: FAINT }])
-  return line(f, key, [{ text: title, color: TITLE, bold: true }])
+/** The kit's block with its edge in the colour of what it says. */
+function block(f: Frame, key: string, title: string, note: string | undefined, rows: Cells[], tone: Tone): Line[] {
+  const lines = panel<string>({ title, ...(note === undefined ? {} : { note }), rows: rows.map((r) => ({ cells: r })) }, f.width, { roomy: f.roomy })
+  return keyed(key, lines.map(([, ...rest]) => [{ text: '▎', tone, fill: 'panel' }, ...rest]))
 }
 
-/** The status pill: how many records would warn now, on the error ground, or a calm state on success. */
-function pill(model: PaneModel): Seg {
+/** Rows of a list, every other one striped, without the title the kit draws above them. */
+const listed = (f: Frame, rows: PanelRow<string>[]): Cells[] => table<string>({ title: '', rows }, f.width, { roomy: f.roomy }).slice(-rows.length)
+
+/** One line inside an opened row: on the block's ground, its edge that of the lit row above it. */
+function opened(f: Frame, key: string, segs: Cells): Line {
+  const inside = clip<string>([{ text: spaces(FULL_INDENT_CELLS) }, ...segs], f.room)
+  const edge: Cells = [{ text: '▎', tone: 'accent' }, { text: f.roomy ? '  ' : ' ' }]
+  const row = [...edge, ...inside, { text: spaces(f.width - sizeOf(edge) - sizeOf(inside)) }]
+  return { key, segs: row.map((s) => ({ ...s, fill: 'panel' as const })) }
+}
+
+/**
+ * The top line: the project, its branch and short commit where there is room, the counters
+ * when the pane has no tiles, as many as fit, and how many records would warn now.
+ */
+function headLine(f: Frame, model: PaneModel, layout: PaneLayout): Line {
   const n = model.tabs.warnings
-  return n > 0
-    ? { text: ` ${n} would warn `, color: ON_FILL, bg: ERROR, bold: true }
-    : { text: ' nothing would warn ', color: ON_FILL, bg: SUCCESS, bold: true }
-}
-
-/**
- * The header: the project in bold, its branch and short commit dim, the counters when the
- * pane is too short for their own row, and the status pill against the right edge. What
- * does not fit goes: the counters, then branch and commit; the project's name is cut last.
- */
-function header(f: Frame, model: PaneModel, layout: PaneLayout): Line {
-  const name: Seg = { text: model.project, color: HEADING, bold: true }
-  const git: string[] = []
-  if (model.git && layout.header.branch && model.git.branch) git.push(model.git.branch)
-  if (model.git && (layout.header.commit || (layout.header.branch && !model.git.branch))) git.push(model.git.head)
-  const gitSegs: Seg[] = git.length > 0 ? [{ text: '  ' }, { text: git.join(' · '), color: SECONDARY }] : []
-  const status = pill(model)
-  const room = f.inner - width([status]) - 1
-  const counted = layout.counters === 'in-header' ? inHeaderCounters(model) : []
-  const fits = (segs: Seg[]): boolean => width(segs) <= room
-  // As many counters as fit, in order, after the name and its git, else after the name alone.
-  for (const lead of [[name, ...gitSegs], [name]]) {
-    if (!fits(lead)) continue
-    const segs = [...lead]
-    for (const c of counted) if (fits([...segs, { text: '  ' }, ...c])) segs.push({ text: '  ' }, ...c)
-    return line(f, 'header', spread(segs, [status], f.inner))
-  }
-  if (room >= 1) return line(f, 'header', spread(clip([name], room), [status], f.inner))
-  return line(f, 'header', [status])
-}
-
-/** The counters the header holds on a short pane: warn now is the pill already. */
-function inHeaderCounters(model: PaneModel): Seg[][] {
-  const c = model.counters
-  return [figure(c.remembered, HEADING, 'remembered'), figure(c.warningsToday, WARNING, 'today'), figure(c.clearedByRetest, SUCCESS, 'cleared')]
-}
-
-/** A figure in bold, coloured only when it is not zero, and its label dim. */
-function figure(n: number, color: string, label: string): Seg[] {
-  return [{ text: String(n), bold: true, color: n > 0 ? color : HEADING }, { text: ` ${label}`, color: SECONDARY }]
-}
-
-/** A Button out of sight, there only for its hotkey: it takes no cells. */
-const twin = (id: string, label: string, hotkey: string): Seg => ({ text: '', hidden: true, press: { key: id, hotkey, label } })
-
-/**
- * The tabs: each with its count as a superscript, the active one on the accent ground. Digits
- * stand in for the others' names on a narrow pane. A plain Button with a hotkey draws `1: `
- * before its name, so each tab's digit rides on a hidden twin just before it, and so do `j`
- * and `k`, before the first tab; the focus hook moves the ring off a twin (`twinTarget`).
- */
-function tabs(f: Frame, model: PaneModel, layout: PaneLayout): Line {
-  const active = model.view.tab
-  const groups = TABS.map((t, i): Seg[] => {
-    const on = t.id === active
-    const label = layout.tabs === 'names' || on ? t.name : t.digit
-    const tab: Seg = {
-      text: ` ${label}${superscript(model.tabs[t.id])} `,
-      press: { key: `${KEY_TAB_PREFIX}${t.id}` },
-      ...(on ? { color: ON_FILL, bg: ACCENT, bold: true } : { color: SECONDARY }),
+  const status = n > 0 ? { state: 'wrong' as const, text: `${n} would warn` } : { state: 'fine' as const, text: 'nothing would warn' }
+  const about = [model.project]
+  if (model.git && layout.header.branch && model.git.branch) about.push(model.git.branch)
+  if (model.git && (layout.header.commit || (layout.header.branch && !model.git.branch))) about.push(model.git.head)
+  // What the kit keeps for the mark, the name, the status and the gaps between them.
+  const room = f.width - cells(`${MARKS.cassandra}  cassandra`) - cells(`  ${SIGNS[status.state]} ${status.text}`) - 2
+  if (layout.counters === 'in-header') {
+    const c = model.counters
+    for (const more of [`${c.remembered} remembered`, `${c.warningsToday} today`, `${c.clearedByRetest} cleared`]) {
+      if (cells([...about, more].join(' · ')) <= room) about.push(more)
     }
-    const lead = i === 0 ? [twin(KEY_DOWN, 'Next row', 'j'), twin(KEY_UP, 'Previous row', 'k')] : []
-    return [...lead, twin(`${KEY_TABKEY_PREFIX}${t.id}`, t.name, t.digit), tab]
-  })
-  return line(f, 'tabs', joined(groups, layout.tabs === 'names' ? 2 : 1))
+  }
+  return { key: 'header', segs: header({ mark: MARKS.cassandra, name: 'cassandra', context: about.join(' · '), status }, f.width) }
+}
+
+/**
+ * The tabs, each with its count, the open one as a chip; a narrow pane leaves the counts
+ * out, then the tabs furthest from the open one. A Button with a hotkey draws `1: ` before
+ * its name, so each tab's digit rides on a hidden twin just before it, and so do `j` and
+ * `k`, before the first tab; the focus hook moves the ring off a twin (`twinTarget`).
+ */
+function tabLine(f: Frame, model: PaneModel): Line {
+  const active = Math.max(0, TABS.findIndex((t) => t.id === model.view.tab))
+  const items = (counted: boolean) => TABS.map((t) => ({ label: counted ? `${t.name} ${model.tabs[t.id]}` : t.name, press: `${KEY_TAB_PREFIX}${t.id}`, key: `${KEY_TAB_PREFIX}${t.id}` }))
+  const whole = items(true).reduce((sum, t) => sum + cells(t.label) + 3, -1) <= f.width
+  const twins = [twin(KEY_DOWN, 'Next row', 'j'), twin(KEY_UP, 'Previous row', 'k')]
+  const segs: Cells = []
+  const drawn = new Set<string>()
+  for (const s of tabs<string>(items(whole), active, f.width) as Cells) {
+    // The open tab stays a Button, so the keyboard keeps its place on it.
+    const key = s.key ?? (s.fill === 'selected' ? `${KEY_TAB_PREFIX}${TABS[active]!.id}` : undefined)
+    if (key === undefined) {
+      segs.push(s)
+      continue
+    }
+    const tab = TABS.find((t) => `${KEY_TAB_PREFIX}${t.id}` === key)!
+    segs.push(...(drawn.size === 0 ? twins : []), twin(`${KEY_TABKEY_PREFIX}${tab.id}`, tab.name, tab.digit), { ...s, press: key, key })
+    drawn.add(tab.id)
+  }
+  if (drawn.size === 0) segs.push(...twins)
+  // A tab with no room keeps its digit, on a twin after those that are drawn.
+  for (const t of TABS) if (!drawn.has(t.id)) segs.push(twin(`${KEY_TWIN_PREFIX}${KEY_TAB_PREFIX}${t.id}`, t.name, t.digit))
+  return { key: 'tabs', segs }
 }
 
 /**
@@ -265,7 +204,7 @@ function tabs(f: Frame, model: PaneModel, layout: PaneLayout): Line {
  * element not a twin.
  */
 export function twinTarget(element: string, focused: string | null): string | null | undefined {
-  // A bar key's twin sits after every key the bar drew: the ring stops before it.
+  // A bar key's twin sits after every key the bar drew, as does that of a tab with no room: the ring stops before it.
   if (element.startsWith(KEY_TWIN_PREFIX)) return null
   const id = element === KEY_DOWN || element === KEY_UP
     ? TABS[0]!.id
@@ -277,153 +216,95 @@ export function twinTarget(element: string, focused: string | null): string | nu
   return before === undefined ? null : `${KEY_TAB_PREFIX}${before.id}`
 }
 
-/** The rule between two tiles of the counter band: a space, the rule, a space. */
-const TILE_RULE = ' │ '
-
-/** `widths` with `extra` cells shared out evenly, the first ones taking the remainder. */
-function share(widths: number[], extra: number): number[] {
-  const each = Math.floor(Math.max(0, extra) / widths.length)
-  const rest = Math.max(0, extra) - each * widths.length
-  return widths.map((w, i) => w + each + (i < rest ? 1 : 0))
-}
-
-/**
- * The counters as one framed band `f.inner` wide: its rounded top edge, a line of figures, a
- * line of labels, its bottom edge, a faint rule between the tiles. Each tile is as wide as its
- * label or figure, the room left shared out evenly. The long labels while they fit, then the
- * short ones; past that the tiles share the room alike and their labels are cut.
- */
-function band(f: Frame, all: ReadonlyArray<[number, string, string, string]>): Line[] {
-  const inner = Math.max(0, f.inner - 4)
-  const rules = (all.length - 1) * cells(TILE_RULE)
-  const needs = (label: 2 | 3) => all.map((k) => Math.max(cells(k[label]), cells(String(k[0]))))
-  const own = (label: 2 | 3) => needs(label).reduce((a, b) => a + b, 0) + rules
-  const label: 2 | 3 = own(2) <= inner ? 2 : 3
-  const widths = own(label) <= inner
-    ? share(needs(label), inner - own(label))
-    : share(all.map(() => 0), inner - rules)
-  const frame = (text: string): Seg => ({ text, color: FAINT })
-  const tiles = (cell: (k: [number, string, string, string], w: number) => Seg): Seg[] =>
-    [frame('│ '), ...all.flatMap((k, i) => [...(i === 0 ? [] : [frame(TILE_RULE)]), cell(k, widths[i]!)]), frame(' │')]
-  const edge = (left: string, right: string): Seg[] => [frame(`${left}${'─'.repeat(Math.max(0, f.inner - 2))}${right}`)]
-  return [
-    line(f, 'tiles-top', edge('╭', '╮')),
-    line(f, 'tiles-figures', tiles(([n, color], w) => ({ text: padTo(fit(String(n), w), w), bold: true, color: n > 0 ? color : HEADING }))),
-    line(f, 'tiles-labels', tiles((k, w) => ({ text: padTo(fit(k[label], w), w), color: SECONDARY }))),
-    line(f, 'tiles-end', edge('╰', '╯')),
-  ]
-}
-
-/** The four counters: one framed band, or one short line. */
-function counters(f: Frame, model: PaneModel, layout: PaneLayout): Line[] {
+/** The four counters as tiles. */
+function counterTiles(f: Frame, model: PaneModel): Line[] {
   const c = model.counters
-  // Each counter's figure, colour, tile label, short label and narrow label.
-  const all: Array<[number, string, string, string, string]> = [
-    [c.warnNow, ERROR, 'warn now', 'warn now', 'warn'],
-    [c.remembered, HEADING, 'remembered', 'remembered', 'kept'],
-    [c.warningsToday, WARNING, 'warnings today', 'today', 'today'],
-    [c.clearedByRetest, SUCCESS, 'cleared by retest', 'cleared', 'cleared'],
-  ]
-  if (layout.counters === 'short') {
-    // A narrow pane tries the short labels, then shorter ones closer set, so all four stay whole.
-    const tries: Array<[3 | 4, number]> = layout.tier === 'narrow' ? [[3, 3], [4, 2], [4, 1]] : [[3, 3]]
-    const set = tries.map(([label, gap]) => joined(all.map((k) => figure(k[0], k[1], k[label])), gap))
-    return [line(f, 'counters', set.find((segs) => width(segs) <= f.inner) ?? set[set.length - 1]!)]
-  }
-  if (layout.counters !== 'tiles') return []
-  return exactly(f, 'tiles', band(f, all.map(([n, color, long, short]) => [n, color, long, short])), ROWS.tiles)
+  return keyed('tiles', tiles([
+    { label: 'warn now', figure: String(c.warnNow), remark: 'if run again', state: c.warnNow > 0 ? 'wrong' : 'fine' },
+    { label: 'remembered', figure: String(c.remembered), remark: 'in this project', state: 'neutral' },
+    { label: 'today', figure: String(c.warningsToday), remark: c.warningsToday === 1 ? 'warning' : 'warnings', state: c.warningsToday > 0 ? 'look' : 'neutral' },
+    { label: 'cleared', figure: String(c.clearedByRetest), remark: 'by a retest', state: c.clearedByRetest > 0 ? 'fine' : 'neutral' },
+  ], f.width, { roomy: roomyTiles(f.columns, f.roomy) }))
 }
 
-/** A label padded to its column, dim, then its value. */
-const field = (label: string, labelWidth: number, value: Seg[]): Seg[] => [{ text: padTo(label, labelWidth), color: SECONDARY }, ...value]
-
-/**
- * The Just warned card: its title, a blank row, then what was run, what it matched, why that
- * failed, the evidence and the fix, its body set in from the title.
- */
-function justWarned(fs: Frames, model: PaneModel): Line[] {
-  const w = model.justWarned
-  if (w === null) return []
-  const f = fs.body
-  const note: Seg[] = [{ text: clock(w.at), color: SECONDARY }, { text: ' ' }, key(KEY_DISMISS, 'Dismiss', 'd')]
-  const lw = 10
-  const lines = [
-    titleRule(fs.pane, 'warned-title', { text: '!', color: WARNING, bold: true }, 'Just warned', note),
-    blankLine('warned-under'),
-    line(f, 'warned-ran', field('you ran', lw, [{ text: w.display, color: HEADING }])),
-    line(f, 'warned-matched', field('matched', lw, [{ text: `the same call, ${w.count}× before ` }, { text: `(last ${clock(w.lastSeen)})`, color: SECONDARY }])),
-    line(f, 'warned-because', field('because', lw, [w.reason === null ? { text: '(no output captured)', color: SECONDARY } : { text: w.reason, color: ERROR }])),
-    line(f, 'warned-evidence', field('still bad', lw, [{ text: w.evidence }])),
-  ]
-  if (w.fix) lines.push(line(f, 'warned-fix', field('fix', lw, [{ text: w.fix, color: SUCCESS }])))
-  return exactly(f, 'warned', lines, ROWS.justWarned)
+/** What was just warned about: what was run, what it matched, why that failed, the evidence and the fix. */
+function justWarned(f: Frame, w: NonNullable<PaneModel['justWarned']>): Line[] {
+  const lw = 11
+  return block(f, 'warned', 'Just warned', clock(w.at), [
+    field('you ran', lw, [{ text: w.display, bold: true }]),
+    field('matched', lw, [{ text: `the same call, ${w.count}× before ` }, { text: `(last ${clock(w.lastSeen)})`, tone: 'quiet' }]),
+    field('because', lw, [w.reason === null ? { text: '(no output captured)', tone: 'quiet' } : { text: w.reason, tone: 'wrong' }]),
+    field('still bad', lw, [{ text: w.evidence }]),
+    ...(w.fix ? [field('fix', lw, [{ text: w.fix, tone: 'good' }])] : []),
+  ], 'look')
 }
 
 /** The least of the call's own text a row keeps before its suffix is cut with it. */
 const MIN_DISPLAY = 4
+/** Cells of a row before its call: the sign, and the time in its column. */
+const ROW_HEAD_CELLS = 9
+/** The least a row keeps for its call beside the columns at the right. */
+const MIN_CALL = 16
+
+/** The columns at the right of the list. The sign says the state too, so that one goes first. */
+const listColumns = (f: Frame) => columnsOf([{ name: 'tries', width: 6 }, { name: 'state', width: 9 }], f.room - ROW_HEAD_CELLS - MIN_CALL)
 
 /**
- * One record as a list row, exactly the pane wide: its state marker, time, the call with its
- * package suffix, and the tries with `stale` or `denied` against the right edge. The call
- * gives way first, so the marker, the time, the suffix and the tail stay whole while they can.
+ * One record as a list row: its sign, its time, the call with its package suffix, then how
+ * often it was tried and its state. Only the call is the Button. It gives way first, so
+ * the suffix stays whole while it can.
  */
-function rowLine(f: Frame, r: PaneRow, marked: boolean, open: boolean): Line {
-  const markColor = r.state === 'warns' ? ERROR : r.state === 'denied' ? WARNING : SECONDARY
-  const head: Seg[] = [{ text: `${open ? '▾' : '▸'} `, color: markColor }, { text: `${r.time}  `, color: SECONDARY }]
-  const tail: Seg[] = [{ text: ` ×${r.count}`, color: SECONDARY }]
-  if (r.state === 'stale') tail.push({ text: '  stale', color: SECONDARY })
-  if (r.state === 'denied') tail.push({ text: '  denied', color: WARNING })
-  const room = f.inner - width(head) - width(tail)
-  const callColor = r.state === 'stale' ? SECONDARY : HEADING
-  let call: Seg[]
-  if (room - cells(r.where) >= MIN_DISPLAY) {
-    call = [{ text: fit(r.display, room - cells(r.where)), color: callColor }, { text: r.where, color: SECONDARY }]
-  } else if (room >= MIN_DISPLAY) {
-    call = [{ text: fit(`${r.display}${r.where}`, room), color: callColor }]
-  } else {
-    return line(f, `row-${r.hash}`, [...head, { text: `${r.display}${r.where}`, color: callColor }], { button: `${ROW_KEY_PREFIX}${r.hash}`, ...(marked ? { bg: MARKED_BG } : {}) })
-  }
-  return line(f, `row-${r.hash}`, spread([...head, ...call], tail, f.inner), { button: `${ROW_KEY_PREFIX}${r.hash}`, ...(marked ? { bg: MARKED_BG } : {}) })
+function recordCells(f: Frame, r: PaneRow): Cells {
+  const cols = listColumns(f)
+  const state = STATE_OF[r.state]
+  const room = f.room - ROW_HEAD_CELLS - (cols.width > 0 ? cols.width + 2 : 0)
+  const isWhole = room - cells(r.where) >= MIN_DISPLAY
+  const call = isWhole ? fit(r.display, room - cells(r.where)) : fit(`${r.display}${r.where}`, Math.max(1, room))
+  const press = `${ROW_KEY_PREFIX}${r.hash}`
+  return spread<string>([
+    { text: `${SIGNS[state]} `, tone: STATE_TONES[state] },
+    { text: padTo(r.time, ROW_HEAD_CELLS - 2), tone: 'quiet' },
+    { text: call, ...(r.state === 'stale' ? { tone: 'quiet' as const } : {}), press, key: press },
+    ...(isWhole && r.where !== '' ? [{ text: r.where, tone: 'quiet' as const }] : []),
+  ], cols.cells([{ text: `×${r.count}` }, { text: r.state, tone: r.state === 'stale' ? 'quiet' : STATE_TONES[state] }]) as Cells, f.room)
 }
 
-/** The exit code as a chip, when the output began with one. */
-const exitChip = (d: PaneDetail): Seg[] => (d.exitCode === null ? [] : [{ text: ` exit ${d.exitCode} `, color: ON_FILL, bg: ERROR, bold: true }, { text: '  ' }])
-const reasonSeg = (d: PaneDetail): Seg => (d.reason === null ? { text: '(no output captured)', color: SECONDARY } : { text: d.reason, color: ERROR })
-const warnsSeg = (d: PaneDetail): Seg => (d.warnsNow ? { text: 'yes', color: ERROR, bold: true } : { text: 'no', color: SUCCESS, bold: true })
+const exitCells = (d: PaneDetail): Cells => (d.exitCode === null ? [] : [{ text: `exit ${d.exitCode}`, tone: 'wrong', bold: true }, { text: '  ' }])
+const reasonCell = (d: PaneDetail): Seg => (d.reason === null ? { text: '(no output captured)', tone: 'quiet' } : { text: d.reason, tone: 'wrong' })
+const warnsCell = (d: PaneDetail): Seg => (d.warnsNow ? { text: 'yes', tone: 'wrong', bold: true } : { text: 'no', tone: 'good', bold: true })
 const seenText = (d: PaneDetail): string => {
   const span = d.firstSeen === d.lastSeen ? stamp(d.lastSeen) : `${stamp(d.firstSeen)} → ${stamp(d.lastSeen)}`
   return `${span} · ${plural(d.tries, 'try', 'tries')}`
 }
 
 /**
- * The marked row opened in place, on the marked row's ground: why it failed, whether it
- * would warn now with the evidence then and now, when it was seen, which session, the fix.
- * Exactly the rows the layout gave it, full or compact.
+ * The marked row opened in place: why it failed, whether it would warn now with the
+ * evidence then and now, when it was seen, which session, the fix. Exactly the rows the
+ * layout gave it, full or compact.
  */
 function detailLines(f: Frame, d: PaneDetail, size: 'full' | 'compact'): Line[] {
-  const bg = { bg: MARKED_BG }
-  const indent: Seg = { text: '   ' }
-  const lw = 18
-  const at = (k: string, segs: Seg[]): Line => line(f, `detail-${k}`, [indent, ...segs], bg)
+  const lw = 19
   if (size === 'compact') {
-    return exactly(f, 'detail', [
-      at('why', field('why it failed', lw, [...exitChip(d), reasonSeg(d)])),
-      at('warns', field('would it warn now', lw, [warnsSeg(d), { text: ` · now ${d.evidenceNow}` }])),
-      at('seen', [...field('seen', 5, [{ text: seenText(d) }]), { text: '  ' }, ...field('session', 8, [{ text: d.session }])]),
-    ], ROWS.compactDetail, MARKED_BG)
+    return [
+      opened(f, 'detail-why', field('why it failed', lw, [...exitCells(d), reasonCell(d)])),
+      opened(f, 'detail-warns', field('would it warn now', lw, [warnsCell(d), { text: ` · now ${d.evidenceNow}` }])),
+      opened(f, 'detail-seen', [...field('seen', 6, [{ text: seenText(d) }]), { text: '  ' }, ...field('session', 9, [{ text: d.session }])]),
+    ]
   }
-  const lines = [
-    at('why', field('why it failed', lw, exitChip(d))),
-    at('reason', field('', lw, [reasonSeg(d)])),
-    at('warns', field('would it warn now', lw, [warnsSeg(d)])),
-    at('then', field('  then', lw, [{ text: d.evidenceThen }])),
-    at('now', field('  now', lw, [{ text: d.evidenceNow }])),
-    at('seen', field('seen', lw, [{ text: seenText(d) }])),
-    at('session', field('session', lw, [{ text: d.session }])),
+  const air = (key: string): Line[] => (f.roomy ? [opened(f, key, [])] : [])
+  return [
+    ...air('detail-above'),
+    opened(f, 'detail-why', field('why it failed', lw, exitCells(d))),
+    opened(f, 'detail-reason', field('', lw, [reasonCell(d)])),
+    opened(f, 'detail-warns', field('would it warn now', lw, [warnsCell(d)])),
+    opened(f, 'detail-then', field('  then', lw, [{ text: d.evidenceThen }])),
+    opened(f, 'detail-now', field('  now', lw, [{ text: d.evidenceNow }])),
+    opened(f, 'detail-seen', field('seen', lw, [{ text: seenText(d) }])),
+    opened(f, 'detail-session', field('session', lw, [{ text: d.session }])),
+    ...(d.fix ? [opened(f, 'detail-fix', field('fix', lw, [{ text: d.fix, tone: 'good' }]))] : []),
+    ...(d.retest.ok ? [] : [opened(f, 'detail-retest', field('retest', lw, [{ text: NO_RETEST[d.retest.why], tone: 'quiet' }]))]),
+    ...air('detail-below'),
   ]
-  if (d.fix) lines.push(at('fix', field('fix', lw, [{ text: d.fix, color: SUCCESS }])))
-  if (!d.retest.ok) lines.push(at('retest', field('retest', lw, [{ text: NO_RETEST[d.retest.why], color: SECONDARY }])))
-  return exactly(f, 'detail', lines, fullDetailRows(d), MARKED_BG)
 }
 
 /** Why the marked record offers no retest, as its detail says it. */
@@ -435,33 +316,19 @@ const NO_RETEST: Record<Extract<PaneDetail['retest'], { ok: false }>['why'], str
 }
 
 /**
- * The open detail's full output, on the marked row's ground: its title, a blank row, the page
- * of its lines the layout gave it, blank lines filling a shorter last page to a whole one, and, when it
- * runs to more than one page, which lines of how many show.
+ * The open detail's full output: its title, the page of its lines the layout gave it, blank
+ * lines filling a shorter last page to a whole one, and, when it runs to more than one page,
+ * which lines of how many show.
  */
 function fullLines(f: Frame, full: NonNullable<PaneLayout['full']>): Line[] {
-  const bg = { bg: MARKED_BG }
-  const indent: Seg = { text: spaces(FULL_INDENT_CELLS) }
   const range = `lines ${full.first + 1}–${full.first + full.lines.length} of ${full.total}`
+  const air = (key: string): Line[] => (f.roomy ? [opened(f, key, [])] : [])
   return [
-    line(f, 'full-title', [indent, { text: 'full output', color: SECONDARY, bold: true }], bg),
-    line(f, 'full-under', [], bg),
-    ...exactly(f, 'full', full.lines.map((t, i) => line(f, `full-${i}`, [indent, { text: t }], bg)), full.per, MARKED_BG),
-    ...(full.pages > 1 ? [line(f, 'full-more', [indent, { text: range, color: SECONDARY }], bg)] : []),
-  ]
-}
-
-/**
- * The retest confirm: a blank row, its title rule, a blank row, then the whole call as the
- * layout wrapped it, each label dim and the call's text plain. Run and Cancel are the key bar's.
- */
-function retestLines(fs: Frames, lines: NonNullable<Exclude<PaneLayout['retest'], 'too-small'>>['lines']): Line[] {
-  const note: Seg[] = [{ text: 'runs through your permission settings', color: SECONDARY }]
-  return [
-    blankLine('retest-gap'),
-    titleRule(fs.pane, 'retest-title', { text: '↻', color: WARNING, bold: true }, 'Retest', note),
-    blankLine('retest-under'),
-    ...lines.map((l, i) => line(fs.body, `retest-${i}`, [{ text: padTo(l.label, RETEST_LABEL_CELLS), color: SECONDARY }, { text: l.text, color: HEADING }])),
+    opened(f, 'full-title', [{ text: 'FULL OUTPUT', tone: 'second', bold: true }]),
+    ...air('full-under'),
+    ...Array.from({ length: full.per }, (_, i) => opened(f, `full-${i}`, [{ text: full.lines[i] ?? '' }])),
+    ...(full.pages > 1 ? [opened(f, 'full-more', [{ text: range, tone: 'quiet' }])] : []),
+    ...air('full-below'),
   ]
 }
 
@@ -472,16 +339,29 @@ export const RETEST_TOO_SMALL = 'Pane too small for the whole call; enlarge it.'
 const noticeOf = (model: PaneModel, layout: PaneLayout): string | null =>
   layout.retest === 'too-small' ? RETEST_TOO_SMALL : model.view.notice
 
+/** The list's title, with how many records it lists and the search they match, and the names of its columns. */
+function listTitle(f: Frame, model: PaneModel, layout: PaneLayout): Line {
+  const query = model.view.query && layout.search === null ? ` matching ${model.view.query}` : ''
+  const [title] = table<string>({
+    title: TABS.find((t) => t.id === model.view.tab)?.name ?? 'History',
+    note: `${plural(model.rows.length, 'record', 'records')}${query}`,
+    heads: model.rows.length > 0 ? listColumns(f).heads : [],
+    rows: [],
+  }, f.width, { roomy: f.roomy })
+  return { key: 'history-title', segs: title! }
+}
+
 /**
- * The History card's list: the layout's window onto the rows, each day group under its bold
- * label with a blank line between groups, the marked row tinted and opened in place when
- * expanded, and `n more ↓` when records follow. Never more than the layout's rows: on the
- * tightest pane the first label goes, then the more line.
+ * The list: the layout's window onto the rows, each day group under its label with a blank
+ * line between groups, the marked row lit and opened in place when expanded, and `n more ↓`
+ * when records follow. Never more than the layout's rows: on the tightest pane the first
+ * label goes, then the more line.
  */
 function listLines(f: Frame, model: PaneModel, layout: PaneLayout): Line[] {
   const { start, count, more, rows } = layout.list
+  const inside = (key: string, segs: Cells): Line => ({ key, segs: [{ text: f.roomy ? '   ' : '  ' }, ...clip<string>(segs, f.room)] })
   if (model.rows.length === 0) {
-    return [line(f, 'empty', [{ text: model.total === 0 ? 'Nothing remembered in this project.' : 'Nothing in this tab.', color: SECONDARY }])]
+    return [inside('empty', [{ text: model.total === 0 ? 'Nothing remembered in this project.' : 'Nothing in this tab.', tone: 'quiet' }])]
   }
   const shown = model.rows.slice(start, start + count)
   const cost = (labels: boolean, moreLine: boolean): number =>
@@ -492,109 +372,103 @@ function listLines(f: Frame, model: PaneModel, layout: PaneLayout): Line[] {
   if (cost(firstLabel, moreLine) > rows) moreLine = false
   const open = model.view.expanded && layout.detail !== 'none' && model.detail !== null
   const out: Line[] = []
-  shown.forEach((r, i) => {
-    const prev = i === 0 ? null : shown[i - 1]!.group
-    if (prev !== null && prev !== r.group) out.push(blankLine(`gap-${r.hash}`))
-    if ((i === 0 && firstLabel) || (prev !== null && prev !== r.group)) out.push(line(f, `group-${r.hash}`, [{ text: r.group, color: HEADING, bold: true }]))
-    const marked = r.hash === model.selected
-    out.push(rowLine(f, r, marked, marked && open))
-    if (marked && open) out.push(...detailLines(f, model.detail!, layout.detail as 'full' | 'compact'))
-    if (marked && open && layout.full !== null) out.push(...fullLines(f, layout.full))
-  })
-  if (moreLine) out.push(line(f, 'more', [{ text: `${more} more ↓`, color: SECONDARY }]))
+  for (const [i, group] of groupsOf(shown).entries()) {
+    const name = group[0]!
+    if (i > 0) out.push(blank(`gap-${name.hash}`))
+    if (i > 0 || firstLabel) out.push(inside(`group-${name.hash}`, [{ text: name.group, tone: 'quiet', bold: true }]))
+    const drawn = listed(f, group.map((r) => ({ cells: recordCells(f, r), selected: r.hash === model.selected })))
+    group.forEach((r, at) => {
+      out.push({ key: `row-${r.hash}`, segs: drawn[at]! })
+      if (r.hash !== model.selected || !open) return
+      out.push(...detailLines(f, model.detail!, layout.detail as 'full' | 'compact'))
+      if (layout.full !== null) out.push(...fullLines(f, layout.full))
+    })
+  }
+  if (moreLine) out.push(inside('more', [{ text: `${more} more ↓`, tone: 'quiet' }]))
   return out
 }
 
-/** One key in the bar: its segment, and how much it matters when the bar is short of room (lower stays). */
-interface BarKey { seg: Seg; keep: number }
+/** Neighbouring rows of one day together. */
+function groupsOf(rows: readonly PaneRow[]): PaneRow[][] {
+  const out: PaneRow[][] = []
+  for (const r of rows) {
+    const last = out.at(-1)
+    if (last?.[0]?.group === r.group) last.push(r)
+    else out.push([r])
+  }
+  return out
+}
 
-/** The last action's notice on a row of its own, above the key bar. */
-const noticeLine = (f: Frame, notice: string): Line => line(f, 'notice', [{ text: notice, color: WARNING }])
-
-/**
- * The search row under the History title: the field, open and as wide as the row allows, or
- * the query it applied; either way with `x: Clear` against the right edge.
- */
+/** The search row under the list's title: the field, open and as wide as the row, or the query it applied. */
 function searchLine(f: Frame, model: PaneModel, search: 'field' | 'query'): Line {
-  const label: Seg = { text: 'search  ', color: SECONDARY }
-  const clear = [{ text: '  ' }, key(KEY_SEARCH_CLEAR, 'Clear', 'x')]
+  const label: Cells = [{ text: f.roomy ? '   ' : '  ' }, { text: 'search  ', tone: 'quiet' }]
   const query = model.view.query
-  if (search === 'query') return line(f, 'search', spread([label, { text: query, color: HEADING, bold: true }], clear, f.inner))
-  // Too narrow for Clear as well: the field keeps the row, Clear goes.
-  const withClear = f.inner - width([label]) - width(clear)
-  const room = Math.max(1, withClear >= 1 ? withClear : f.inner - width([label]))
-  const field: Seg = { text: spaces(room), field: { key: KEY_SEARCH_FIELD, value: query, placeholder: 'part of a call, then Enter' } }
-  return line(f, 'search', [label, field, ...(withClear >= 1 ? clear : [])])
+  if (search === 'query') return { key: 'search', segs: clip<string>([...label, { text: query, bold: true }], f.width) }
+  return { key: 'search', segs: [...label, { text: spaces(Math.max(1, f.width - sizeOf(label))), field: { value: query, placeholder: 'part of a call, then Enter' } }] }
 }
 
-/** The History title's note: how many records it lists, and the search they match when no search row shows it. */
-function historyNote(model: PaneModel, layout: PaneLayout): Seg[] {
-  const count: Seg = { text: plural(model.rows.length, 'record', 'records'), color: SECONDARY }
-  if (!model.view.query || layout.search !== null) return [count]
-  return [count, { text: ' matching ', color: SECONDARY }, { text: model.view.query, color: HEADING, bold: true }]
+/** The key list `h` opens, in the rows the layout gave it: the rates, then the keys. */
+function keyList(f: Frame, model: PaneModel, layout: PaneLayout, searchable: boolean): Line[] {
+  const room = layout.keys - blockRows(f.roomy) - (layout.gaps ? 1 : 0)
+  const rows = keyListRows(model, searchable).slice(0, room).map((text, i): Cells => [{ text, ...(i === 0 ? { tone: 'quiet' as const } : {}) }])
+  return block(f, 'keys', 'Keys', undefined, rows, 'second')
 }
 
-/**
- * The key list `h` opens, in the rows the layout gave it: a blank row when the cards have one
- * before them, its title, a blank row, the rates, then the keys.
- */
-function keyList(fs: Frames, model: PaneModel, layout: PaneLayout, searchable: boolean): Line[] {
-  const head = [
-    ...(layout.gaps ? [blankLine('keys-gap')] : []),
-    titleRule(fs.pane, 'keys-title', { text: '?', color: SECONDARY }, 'Keys', []),
-    blankLine('keys-under'),
+/** One key in the bar: the Button it is (none for a key Claude Code handles itself), and how much it matters when the bar is short of room (lower stays). */
+interface BarKey { key: string; does: string; id?: string; keep: number }
+
+/** The keys that act here, in order. Search only where `searchable`: a surface with no text field could never submit one. */
+function barKeys(model: PaneModel, layout: PaneLayout, searchable: boolean, isTerminal: boolean): BarKey[] {
+  const full = layout.full
+  const keys: Array<BarKey | false> = [
+    isTerminal && model.selected !== null && { key: 'j k', does: 'move', keep: 6 },
+    isTerminal && model.selected !== null && { key: 'enter', does: model.view.expanded ? 'close' : 'open', keep: 7 },
+    model.detail?.retest.ok === true && { key: 'r', does: 'retest', id: KEY_RETEST, keep: 2 },
+    model.selected !== null && { key: 'f', does: 'forget', id: KEY_FORGET, keep: 0 },
+    model.total > 0 && { key: 'a', does: 'forget all', id: KEY_FORGET_ALL, keep: 1 },
+    model.detail !== null && { key: 'o', does: 'full output', id: KEY_FULL, keep: full === null ? 4 : 1.2 },
+    // Paging the full output, only towards a page there is.
+    full !== null && full.page < full.pages - 1 && { key: 'n', does: 'next page', id: KEY_NEXT_PAGE, keep: 1.3 },
+    full !== null && full.page > 0 && { key: 'p', does: 'previous page', id: KEY_PREV_PAGE, keep: 1.3 },
+    layout.justWarned && { key: 'd', does: 'dismiss', id: KEY_DISMISS, keep: 3.5 },
+    model.total > 0 && searchable && layout.search !== 'field' && { key: 's', does: 'search', id: KEY_SEARCH, keep: 5 },
+    (Boolean(model.view.query) || layout.search === 'field') && { key: 'x', does: 'clear search', id: KEY_SEARCH_CLEAR, keep: 1.5 },
+    { key: 'h', does: 'keys', id: KEY_HELP, keep: 3 },
   ]
-  const body = keyListRows(model, searchable).slice(0, layout.keys - head.length).map((t, i) => line(fs.body, `keys-${i}`, [{ text: t, color: i === 0 ? SECONDARY : HEADING }]))
-  return [...head, ...body]
+  return keys.filter((k) => k !== false)
 }
 
 /**
- * The footer key bar on its faint ground. Normally the keys that act here, in order, the
- * ones that matter least left out when the width is short (their hotkeys kept on hidden
- * twins). While a Forget all waits for its answer, the confirm and Cancel; while a retest
- * does, Run (only under the whole call) and Cancel. A notice the layout gave no row of its own follows the keys.
- * Search only where `searchable`: a surface with no text field could never submit one.
+ * The key bar, the pane's last row. Normally the keys that act here, the ones that matter
+ * least left out when the width is short (their hotkeys kept on hidden twins). While a
+ * Forget all waits for its answer, the confirm and Cancel; while a retest does, Run (only
+ * under the whole call) and Cancel. A notice the layout gave no row of its own follows.
  */
-function keyBar(f: Frame, model: PaneModel, layout: PaneLayout, searchable: boolean): Line {
-  const bg = { bg: BAR_BG }
+function keyBar(f: Frame, model: PaneModel, layout: PaneLayout, searchable: boolean, isTerminal: boolean): Line {
   const text = noticeOf(model, layout)
-  const notice: Seg[] = text && !layout.notice ? [{ text: '  ' }, { text, color: WARNING }] : []
+  const notice: Cells = text && !layout.notice ? [{ text: '   ' }, { text, tone: 'look' }] : []
+  const button = (key: string, label: string, tone: Tone): Seg => ({ text: label, tone, press: key, key })
+  const answer = (key: string, yes: Cells, no: string): Line => ({
+    key, segs: clip<string>([...yes, ...(yes.length > 0 ? [{ text: '   ' }] : []), button(no, 'cancel', 'accent'), ...notice], f.width),
+  })
   if (model.view.confirmAll && model.total > 0) {
-    const confirm = key(KEY_CONFIRM, `Forget all ${plural(model.total, 'record', 'records')}`)
-    return line(f, 'confirm-row', [...joined([[confirm], [key(KEY_CANCEL, 'Cancel')]], 2), ...notice], bg)
+    return answer('confirm-row', [button(KEY_CONFIRM, `forget all ${plural(model.total, 'record', 'records')}`, 'wrong')], KEY_CANCEL)
   }
   // A retest waiting for its answer: Run only when the whole call is drawn above.
   if (layout.retest !== null) {
-    const run = layout.retest === 'too-small' ? [] : [[key(KEY_RETEST_CONFIRM, 'Run')]]
-    return line(f, 'retest-row', [...joined([...run, [key(KEY_RETEST_CANCEL, 'Cancel')]], 2), ...notice], bg)
+    return answer('retest-row', layout.retest === 'too-small' ? [] : [button(KEY_RETEST_CONFIRM, 'run it', 'look')], KEY_RETEST_CANCEL)
   }
-  const retest = model.detail?.retest
-  const keys: BarKey[] = []
-  if (retest?.ok) keys.push({ seg: key(KEY_RETEST, 'Retest', 'r'), keep: 2 })
-  if (model.selected !== null) keys.push({ seg: key(KEY_FORGET, 'Forget', 'f'), keep: 0 })
-  if (model.total > 0) keys.push({ seg: key(KEY_FORGET_ALL, 'Forget all', 'a'), keep: 1 })
-  if (model.detail !== null) keys.push({ seg: key(KEY_FULL, 'Full output', 'o'), keep: 4 })
-  // Paging the full output, only towards a page there is.
-  const full = layout.full
-  if (full !== null && full.page < full.pages - 1) keys.push({ seg: key(KEY_NEXT_PAGE, 'Next page', 'n'), keep: 2.5 })
-  if (full !== null && full.page > 0) keys.push({ seg: key(KEY_PREV_PAGE, 'Previous page', 'p'), keep: 2.5 })
-  if (model.total > 0 && searchable) keys.push({ seg: key(KEY_SEARCH, 'Search', 's'), keep: 5 })
-  // A search applied where the pane has no row for it: clearing it stays in reach.
-  if (model.view.query && layout.search === null) keys.push({ seg: key(KEY_SEARCH_CLEAR, 'Clear search', 'x'), keep: 1.5 })
-  keys.push({ seg: key(KEY_HELP, 'Keys', 'h'), keep: 3 })
-  const kept = new Set<BarKey>()
-  let used = 0
+  const keys = barKeys(model, layout, searchable, isTerminal)
+  const drawn = (some: BarKey[]): Cells => footer<string>(some.map(({ key, does, id }) => ({ key, does, ...(id === undefined ? {} : { press: id }) })), Infinity)
+    .map((s) => (s.press === undefined ? s : { ...s, key: s.press }))
+  let kept: BarKey[] = []
   for (const k of [...keys].sort((a, b) => a.keep - b.keep)) {
-    const w = cells(k.seg.text) + (kept.size > 0 ? 2 : 0)
-    if (used + w > f.inner) continue
-    kept.add(k)
-    used += w
+    const more = keys.filter((x) => x === k || kept.includes(x))
+    if (sizeOf(drawn(more)) <= f.width) kept = more
   }
-  const segs = joined(keys.filter((k) => kept.has(k)).map((k) => [k.seg]), 2)
   // A key left out keeps its hotkey on a hidden twin, so a narrow pane still answers it.
-  const twins = keys.filter((k) => !kept.has(k)).map(({ seg: { text, press } }) =>
-    twin(`${KEY_TWIN_PREFIX}${press!.key}`, text.slice(press!.hotkey!.length + 2), press!.hotkey!))
-  return line(f, 'action-row', [...segs, ...twins, ...notice], bg)
+  const twins = keys.filter((k) => k.id !== undefined && !kept.includes(k)).map((k) => twin(`${KEY_TWIN_PREFIX}${k.id!}`, k.does, k.key))
+  return { key: 'action-row', segs: [...clip<string>([...drawn(kept), ...notice], f.width), ...twins] }
 }
 
 /**
@@ -615,130 +489,100 @@ export function keyListRows(model: PaneModel, searchable = true): string[] {
     'n p    the next or previous page of the full output',
     's      search the calls; Enter applies it',
     'x      clear the search',
-    'd      dismiss the Just warned card',
+    'd      dismiss what was just warned about',
     'h      show or hide this list',
   ]
   return searchable ? rows : rows.filter((r) => !r.startsWith('s '))
 }
 
-/**
- * Neighbouring text segments joined, so a line is few Texts: two of one style, or a run of
- * blanks and its neighbour on the same ground (a blank cell looks alike in any colour).
- */
+/** Neighbouring plain segments of one style joined, so a line is few Texts. */
 function merged(segs: readonly Seg[]): Seg[] {
   const out: Seg[] = []
-  const style = (s: Seg): string => JSON.stringify([s.color ?? null, s.bg ?? null, s.bold ?? false])
-  const blank = (s: Seg): boolean => /^ *$/.test(s.text)
-  // A Button or a field is an element of its own: never joined, never dropped for drawing no text.
   const own = (s: Seg): boolean => s.press !== undefined || s.field !== undefined
   for (const s of segs) {
     if (s.text === '' && !own(s)) continue
-    const last = out[out.length - 1]
-    if (last === undefined || own(last) || own(s) || last.bg !== s.bg) {
-      out.push(s)
-    } else if (style(last) === style(s) || blank(s)) {
-      out[out.length - 1] = { ...last, text: last.text + s.text }
-    } else if (blank(last)) {
-      out[out.length - 1] = { ...s, text: last.text + s.text }
-    } else {
-      out.push(s)
-    }
+    const last = out.at(-1)
+    if (last === undefined || own(last) || own(s) || last.fill !== s.fill || last.tone !== s.tone || last.bold !== s.bold) out.push(s)
+    else out[out.length - 1] = { ...last, text: last.text + s.text }
   }
   return out
 }
 
-/** The props a segment's Text is drawn with. */
-const textProps = (s: Seg): Record<string, unknown> => ({
-  wrap: 'truncate-end',
-  ...(s.color === undefined ? {} : { color: s.color }),
-  ...(s.bg === undefined ? {} : { backgroundColor: s.bg }),
-  ...(s.bold ? { bold: true } : {}),
-})
-
 /**
- * Draws the pane as an element tree, top to bottom: header, tabs, counters, the Just warned
- * card, the History card and the key bar, each in exactly the rows `layout` budgets, the body
- * filled with blank rows so the key bar is the pane's last row, every line exactly `columns`
- * cells so nothing wraps. Pure: no I/O. Buttons carry a no-op
- * `onPress` and are told apart by key; keyed text sits in a keyed Box, because Text drops
- * its key. A store that cannot be read, or a body shorter than the pane's least, draws one line.
+ * Draws the pane as an element tree, top to bottom: header, tabs, tiles, what was just
+ * warned about, the list and the key bar, each in exactly the rows `layout` budgets, the
+ * body filled with blank rows so the key bar is the pane's last row, every line exactly
+ * `columns` cells so nothing wraps. Pure: no I/O. Buttons carry a no-op `onPress` and are
+ * told apart by key. A store that cannot be read, or a body shorter than the pane's least,
+ * draws one line.
  */
-export function drawPane(el: Elements, model: PaneModel, columns: number, layout: PaneLayout): unknown {
+export function drawPane(el: Elements, model: PaneModel, columns: number, layout: PaneLayout, style: Style = PLAIN): unknown {
   const Box = el.Box as Tag
   const Text = el.Text as Tag
   const Button = el.Button as Tag
   // Mobile draws no text field: there the search shows what it holds as text, and is not offered.
   const Input = el.Input as Tag | undefined
+  const props = (s: Seg): Record<string, unknown> => ({ wrap: 'truncate-end', ...(style.mono ? { mono: true } : {}), ...paint(s, style.set) })
 
   const one = (s: string): unknown => <Box flexDirection="column"><Text wrap="truncate-end">{fit(s, columns)}</Text></Box>
   if (model.error) return one(model.error)
   if (layout.tooShort) return one(TOO_SHORT)
 
-  const f = frameOf(columns, padOf(columns))
-  const fs: Frames = { pane: f, body: frameOf(columns, cardPadOf(columns)) }
-  const glyph: Seg = { text: '◷', color: SECONDARY }
-  const tab = TABS.find((t) => t.id === model.view.tab)?.name ?? 'History'
-  const gap = (k: string): Line[] => (layout.gaps ? [blankLine(k)] : [])
+  const f = frameFor(columns, layout.roomy)
+  const gap = (k: string): Line[] => (layout.gaps ? [blank(k)] : [])
+  const retest = layout.retest !== null && layout.retest !== 'too-small' ? layout.retest.lines : null
   const body: Line[] = [
-    ...gap('top-gap'),
-    header(f, model, layout),
-    // A tall pane spaces the tabs out: a blank row each side, then a rule and a blank row before the counters.
+    headLine(f, model, layout),
     ...gap('head-gap'),
-    tabs(f, model, layout),
-    ...(layout.gaps ? [blankLine('tabs-gap'), line(f, 'head-rule', [{ text: '─'.repeat(f.inner), color: FAINT }]), blankLine('rule-gap')] : []),
-    ...counters(f, model, layout),
-    ...(layout.justWarned ? [...gap('warned-gap'), ...justWarned(fs, model)] : []),
-    ...(layout.historyTitle ? [...gap('history-gap'), titleRule(f, 'history-title', glyph, tab, historyNote(model, layout))] : []),
-    ...(layout.historyTitle && layout.historyGap ? [blankLine('history-under')] : []),
-    ...(layout.search === null ? [] : [searchLine(fs.body, model, layout.search)]),
-    ...listLines(fs.body, model, layout),
-    ...(layout.keys > 0 ? keyList(fs, model, layout, Input !== undefined) : []),
-    ...(layout.retest !== null && layout.retest !== 'too-small' ? retestLines(fs, layout.retest.lines) : []),
+    tabLine(f, model),
+    ...gap('tabs-gap'),
+    ...(layout.counters === 'tiles' ? [...counterTiles(f, model), ...gap('tiles-gap')] : []),
+    ...(layout.justWarned && model.justWarned !== null ? [...justWarned(f, model.justWarned), ...gap('warned-gap')] : []),
+    ...(layout.historyTitle ? [listTitle(f, model, layout)] : []),
+    ...(layout.historyTitle && layout.historyGap ? [blank('history-under')] : []),
+    ...(layout.search === null ? [] : [searchLine(f, model, layout.search)]),
+    ...listLines(f, model, layout),
+    ...(layout.keys > 0 ? [...gap('keys-gap'), ...keyList(f, model, layout, Input !== undefined)] : []),
+    ...(retest === null ? [] : [
+      blank('retest-gap'),
+      ...block(f, 'retest', 'Retest', 'runs through your permission settings', retest.map((l) => field(l.label, RETEST_LABEL_CELLS, [{ text: l.text }])), 'look'),
+    ]),
   ]
-  const footer: Line[] = [
-    ...(layout.notice && noticeOf(model, layout) ? [noticeLine(f, noticeOf(model, layout)!)] : []),
-    keyBar(f, model, layout, Input !== undefined),
+  const foot: Line[] = [
+    ...gap('foot-gap'),
+    ...(layout.notice && noticeOf(model, layout) ? [{ key: 'notice', segs: clip<string>([{ text: noticeOf(model, layout)!, tone: 'look' }], f.width) }] : []),
+    keyBar(f, model, layout, Input !== undefined, style.isTerminal),
   ]
   // The key bar ends the pane: blank rows fill a shorter body, and a taller one never pushes it out.
-  const room = Math.max(0, layout.height - footer.length)
+  const room = Math.max(0, layout.height - foot.length)
   const shown = body.slice(0, room)
-  const lines: Line[] = [...shown, ...Array.from({ length: room - shown.length }, (_, i) => blankLine(`fill-${i}`)), ...footer]
+  const lines: Line[] = [...shown, ...Array.from({ length: room - shown.length }, (_, i) => blank(`fill-${i}`)), ...foot]
 
-  const drawSeg = (s: Seg): unknown => {
-    if (s.field !== undefined) {
-      const room = cells(s.text)
-      const shown = padTo(fit(s.field.value, room), room)
-      return (
-        <Box key={`${s.field.key}-box`} width={room} flexShrink={0} overflow="hidden">
-          {Input === undefined
-            ? <Text {...textProps({ text: shown, color: HEADING })}>{shown}</Text>
-            : <Input key={s.field.key} value={s.field.value} placeholder={s.field.placeholder} submitLabel="search" onSubmit={noop} />}
-        </Box>
-      )
-    }
-    if (s.press !== undefined && s.hidden) {
-      return (
-        <Box key={`${s.press.key}-twin`} display="none">
-          <Button key={s.press.key} plain label={s.press.label} {...(s.press.hotkey === undefined ? {} : { hotkey: s.press.hotkey })} onPress={noop} />
-        </Box>
-      )
-    }
-    return s.press === undefined
-      ? <Text {...textProps(s)}>{s.text}</Text>
-      : (
-          <Button key={s.press.key} plain {...(s.press.hotkey === undefined ? {} : { hotkey: s.press.hotkey })} onPress={noop}>
-            {s.press.hotkey === undefined ? <Text {...textProps(s)}>{s.text}</Text> : s.text.slice(s.press.hotkey.length + 2)}
-          </Button>
-        )
+  const drawField = (s: Seg): unknown => {
+    const wide = cells(s.text)
+    return (
+      <Box key={`${KEY_SEARCH_FIELD}-box`} width={wide} flexShrink={0} overflow="hidden">
+        {Input === undefined
+          ? <Text {...props(s)}>{padTo(fit(s.field!.value, wide), wide)}</Text>
+          : <Input key={KEY_SEARCH_FIELD} value={s.field!.value} placeholder={s.field!.placeholder} submitLabel="search" onSubmit={noop} />}
+      </Box>
+    )
   }
   const drawLine = (l: Line): unknown => {
-    const segs = merged(l.segs.length > 0 ? l.segs : [{ text: spaces(columns), ...(l.bg === undefined ? {} : { bg: l.bg }) }])
-    const body = l.button === undefined
-      ? segs.map(drawSeg)
-      : <Button key={l.button} plain onPress={noop}>{segs.map((s) => <Text {...textProps(s)}>{s.text}</Text>)}</Button>
+    const end = columns - f.margin - sizeOf(l.segs)
+    const segs = merged([{ text: spaces(f.margin) }, ...l.segs, { text: spaces(end) }])
     return (
-      <Box key={l.key} flexDirection="row" width={columns} overflow="hidden" {...(l.bg === undefined ? {} : { backgroundColor: l.bg })}>
-        {body}
+      <Box key={l.key} flexDirection="row" width={columns} height={1} flexShrink={0} overflow="hidden">
+        {groups<string>(segs).flatMap(({ segments, press, hotkey }) => {
+          const [first] = segments as Cells
+          if (first?.field !== undefined) return drawField(first)
+          if (press === undefined) return segments.map((s) => <Text {...props(s)}>{s.text}</Text>)
+          const key = hotkey === undefined ? {} : { hotkey }
+          if (first?.twin !== undefined) {
+            return <Box key={`${press}-twin`} display="none"><Button key={press} plain label={first.twin.label} {...key} onPress={noop} /></Box>
+          }
+          return <Button key={press} plain {...key} onPress={noop}>{segments.map((s) => <Text {...props(s)}>{s.text}</Text>)}</Button>
+        })}
       </Box>
     )
   }

@@ -1025,8 +1025,8 @@ const sized = (bodyRows: number, bodyColumns = 100) => render({ bodyColumns, scr
 const shownRows = (drawn: Drawn[]) => drawn.filter((n) => n.type === 'Button' && String(n.props.key).startsWith('row:')).map((n) => String(n.props.key))
 /** The lines the pane drew: its root's children, or the one line of a pane that draws only that. */
 const drawnLines = (drawn: Drawn[]) => drawn.find((n) => n.props?.key === 'cassandra-pane')?.children.length ?? 1
-/** Header, tabs, the History title, the blank row under it and the key bar: the rows a short pane spends besides its list. */
-const CHROME = 5
+/** Header, tabs, the list's title and the key bar: the rows a short pane spends besides its list. */
+const CHROME = 4
 
 test('the window follows the selection: newer records push it down, and forget still acts on it', async () => {
   await seedFailure('bun test')
@@ -1323,10 +1323,10 @@ test('a short pane keeps a row and the key bar, never outgrows its body, and kee
     shown[bodyRows] = shownRows(drawn).length
   }
   // Each row past the chrome and the notice goes to the list: a day label, then rows, the last one to `n more ↓`.
-  expect(shown).toEqual({ 4: 1, 5: 1, 6: 1, 8: 1, 10: 2 })
+  expect(shown).toEqual({ 4: 1, 5: 1, 6: 1, 8: 1, 10: 3 })
   // The notice has its own row once one list row is left beside it.
-  expect((await sized(7)).some((n) => n.props?.key === 'notice')).toBe(true)
-  expect((await sized(6)).some((n) => n.props?.key === 'notice')).toBe(false)
+  expect((await sized(6)).some((n) => n.props?.key === 'notice')).toBe(true)
+  expect((await sized(5)).some((n) => n.props?.key === 'notice')).toBe(false)
   opts.state.set('confirmAll', true)
   const confirming = await sized(4)
   expect(confirming.some((n) => n.props?.key === 'confirm-row')).toBe(true)
@@ -1425,7 +1425,7 @@ test('dismiss clears the last warning; o and h toggle the full output and the ke
   expect(state('showFull')).toBe(false)
   await press('help')
   expect(state('showKeys')).toBe(true)
-  expect((await render()).some((n) => n.props?.key === 'keys-title')).toBe(true)
+  expect((await render()).some((n) => n.props?.key === 'keys-0')).toBe(true)
   // The host's elements have no Input, so the key list offers no search.
   expect((await render()).filter((n) => n.type === 'Text').map(textOf).some((t) => t.includes('search the calls'))).toBe(false)
   // A bar key's hidden twin acts as the key itself.
@@ -1538,7 +1538,7 @@ const longOutput = (name: string) => Array.from({ length: 80 }, (_, i) => `${nam
  */
 const shownFull = async () => {
   const drawn = await render()
-  const more = drawn.filter((n) => n.props?.key === 'full-more').map(textOf)[0]?.trim() ?? ''
+  const more = drawn.filter((n) => n.props?.key === 'full-more').map(textOf)[0]?.replace('▎', '').trim() ?? ''
   const [, a, b] = /^lines (\d+)–(\d+) of \d+$/.exec(more) ?? []
   return { page: a === undefined ? null : (Number(a) - 1) / (Number(b) - Number(a) + 1), marked: await selectedKey() }
 }
@@ -1670,7 +1670,7 @@ test('a tab the state holds that is no tab reads as History', async () => {
   await seedFailure('bun test')
   opts.state = new Map<string, unknown>([['tab', 'bogus']])
   expect(await rowKeys()).toHaveLength(1)
-  expect((await render()).some((n) => n.props?.key === 'tab:history' && walk(n).some((t) => t.props?.backgroundColor === 'suggestion'))).toBe(true)
+  expect((await render()).some((n) => n.props?.key === 'tab:history' && walk(n).some((t) => t.props?.backgroundColor === 'userMessageBackground'))).toBe(true)
 })
 
 test('s opens the search and moves the ring into it; typing applies nothing, Enter applies one trimmed line, x clears', async () => {
@@ -1905,7 +1905,7 @@ test('the Just warned card draws the record as it was when warned; an older last
   await call('bun test', failed())
   await call('bun test', failed())
   // The record is now at two tries; the warning was raised at one.
-  const card = async () => (await render()).filter((n) => n.type === 'Box' && n.props.key === 'warned-matched').map(textOf)[0]
+  const card = async () => (await render()).filter((n) => n.type === 'Box' && String(n.props.key).startsWith('warned-') && textOf(n).includes('matched')).map(textOf)[0]
   expect(await card()).toContain('the same call, 1× before')
   const { hash } = (await remembered())[0]!
   opts.state!.set('lastWarning', { hash, at: new Date().toISOString() })
