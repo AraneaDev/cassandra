@@ -1,6 +1,6 @@
 {
   "name": "cassandra",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Shows earlier Bash and MCP errors and permission denials when Claude repeats a matching call in the same project.",
   "license": "MIT",
   "type": "module",

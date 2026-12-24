@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.2.0](https://github.com/AraneaDev/cassandra/compare/v1.1.0...v1.2.0) (2026-12-24)
+
+
+### Features
+
+* draw the pane in the AraneaDev house style ([#99](https://github.com/AraneaDev/cassandra/issues/99)) ([618aa2e](https://github.com/AraneaDev/cassandra/commit/618aa2eabf422f37aa9d9b85e94c4318837dd6af))
+
+
+### Fixes
+
+* load again on Claude Code versions that keep modules apart ([618aa2e](https://github.com/AraneaDev/cassandra/commit/618aa2eabf422f37aa9d9b85e94c4318837dd6af))
+
 ## [1.1.0](https://github.com/AraneaDev/cassandra/compare/v1.0.0...v1.1.0) (2026-12-21)
 
 
