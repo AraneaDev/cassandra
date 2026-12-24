@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { CWD, PANE, failing, memoryHost, paneLines, rowKeys, sized, viewport, type MemoryHost, type On } from './memory-host.kit.ts'
+import { cells } from './draw-text.ts'
 
 // Retest through the real engine: the pane's Run raises a real `$.tool.call`, which passes
 // the mod's own tracked hook and is answered by the test's hook beneath; `tool.check` is
@@ -23,7 +24,7 @@ function verdict(on: On, decision: 'allow' | 'ask' | 'deny'): { asked: number; d
 
 /** Open the marked row, unless it is open already (the state outlives a mount). */
 async function openRow(ui: { drawn(): Promise<unknown>; press(t: { key: string }): Promise<unknown> }, key: string): Promise<void> {
-  if (!(await paneLines(ui)).join('\n').includes('why it failed')) await ui.press({ key })
+  if (!(await paneText(ui)).join('\n').includes('why it failed')) await ui.press({ key })
 }
 
 /** Collect every toast the plugin raises. */
@@ -54,6 +55,9 @@ function statKinds(host: MemoryHost): string[] {
   return text.split('\n').filter(Boolean).map((l) => (JSON.parse(l) as { kind: string }).kind)
 }
 
+/** The pane's lines, the edge of a block read as the blank it stands in for. */
+const paneText = async (ui: Parameters<typeof paneLines>[0]): Promise<string[]> => (await paneLines(ui)).map((l) => l.replaceAll('▎', ' '))
+
 /** The keys of every Button drawn, hidden twins included. */
 async function buttonKeys(ui: { findAll(q: { type: string }): Promise<Array<{ key: string | undefined }>> }): Promise<string[]> {
   return (await ui.findAll({ type: 'Button' })).map((b) => String(b.key))
@@ -66,7 +70,7 @@ test('a denied call offers no retest, and a record without its input says so', a
   let ui = await $.ui.mount({ ...PANE, surface: 'terminal', viewport })
   const [denied] = await rowKeys(ui)
   await openRow(ui, denied!)
-  expect((await paneLines(ui)).find((l) => l.trimStart().startsWith('retest'))).toContain('not offered for a denied call')
+  expect((await paneText(ui)).find((l) => l.trimStart().startsWith('retest'))).toContain('not offered for a denied call')
   expect((await buttonKeys(ui)).filter((k) => k.includes('retest'))).toEqual([])
   await ui.unmount()
 
@@ -74,7 +78,7 @@ test('a denied call offers no retest, and a record without its input says so', a
   restore(host, ({ input: _input, ...r }) => ({ ...r, kind: 'failure' }))
   ui = await $.ui.mount({ ...PANE, surface: 'terminal', viewport })
   await openRow(ui, (await rowKeys(ui))[0]!)
-  expect((await paneLines(ui)).find((l) => l.trimStart().startsWith('retest'))).toContain("not possible: the call's input was not kept")
+  expect((await paneText(ui)).find((l) => l.trimStart().startsWith('retest'))).toContain("not possible: the call's input was not kept")
   expect((await buttonKeys(ui)).filter((k) => k.includes('retest'))).toEqual([])
   await ui.unmount()
 })
@@ -86,7 +90,7 @@ test('a call that looked like it held a secret says why it cannot be retested, a
   expect(stored(host).record.inputSecret).toBe(true)
   const ui = await $.ui.mount({ ...PANE, props: sized(140, 40), surface: 'terminal', viewport })
   await openRow(ui, (await rowKeys(ui))[0]!)
-  expect((await paneLines(ui)).find((l) => l.trimStart().startsWith('retest'))).toContain('the call looked like it held a secret, so its input was not kept')
+  expect((await paneText(ui)).find((l) => l.trimStart().startsWith('retest'))).toContain('the call looked like it held a secret, so its input was not kept')
   expect((await buttonKeys(ui)).filter((k) => k.includes('retest'))).toEqual([])
   await ui.unmount()
 })
@@ -98,23 +102,23 @@ test('the confirm shows the whole command and its directory, wrapped, never cut'
   await $.tool.call({ tool: 'Bash', command })
   const ui = await $.ui.mount({ ...PANE, props: sized(60, 30), surface: 'terminal', viewport })
   await ui.press({ key: 'retest' })
-  const lines = await paneLines(ui)
-  const title = lines.findIndex((l) => l.includes('Retest'))
+  const lines = await paneText(ui)
+  const title = lines.findIndex((l) => l.includes('RETEST'))
   expect(title).toBeGreaterThan(0)
   const at = lines.findIndex((l) => l.trimStart().startsWith('run '))
   const where = lines.findIndex((l) => l.trimStart().startsWith('in '))
   expect(at).toBeGreaterThan(title)
   expect(where).toBeGreaterThan(at + 1)
-  // Every piece after its label, joined again, is the command exactly: the card's body is four cells in.
-  const text = (l: string) => l.slice(4 + 8).trimEnd()
+  // Every piece after its label, joined again, is the command exactly: the block's text is three cells in.
+  const text = (l: string) => l.slice(3 + 8).trimEnd()
   expect(lines.slice(at, where).map(text).join('')).toBe(command)
   expect(text(lines[where]!)).toBe(CWD)
-  for (const l of lines) expect([...l].length).toBe(60)
+  for (const l of lines) expect(cells(l)).toBe(60)
   expect(lines.slice(title, where + 1).join('')).not.toContain('…')
-  expect((await ui.find({ key: 'retest-confirm' }))?.text).toBe('Run')
+  expect((await ui.find({ key: 'retest-confirm' }))?.text).toBe('run it')
   expect(await ui.find({ key: 'retest-cancel' })).toBeDefined()
   await ui.press({ key: 'retest-cancel' })
-  expect((await paneLines(ui)).some((l) => l.trimStart().startsWith('run '))).toBe(false)
+  expect((await paneText(ui)).some((l) => l.trimStart().startsWith('run '))).toBe(false)
   await ui.unmount()
 })
 
@@ -124,10 +128,10 @@ test('the confirm of an MCP call shows the tool and its whole input, pretty-prin
   await $.tool.call({ tool: 'mcp__srv__deploy', target: 'staging', options: { dry: true } })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal', viewport })
   await ui.press({ key: 'retest' })
-  const lines = (await paneLines(ui)).map((l) => l.trimEnd())
+  const lines = (await paneText(ui)).map((l) => l.trimEnd())
   expect(lines.some((l) => l.endsWith('tool    mcp__srv__deploy'))).toBe(true)
   const input = lines.findIndex((l) => l.trimStart().startsWith('input'))
-  expect(lines.slice(input, input + 6).map((l) => l.slice(4 + 8)).join('\n')).toBe(JSON.stringify({ target: 'staging', options: { dry: true } }, null, 2))
+  expect(lines.slice(input, input + 6).map((l) => l.slice(3 + 8)).join('\n')).toBe(JSON.stringify({ target: 'staging', options: { dry: true } }, null, 2))
   await ui.unmount()
 })
 
@@ -137,7 +141,7 @@ test('a pane too short for the whole call says so and offers no Run', async ($, 
   await $.tool.call({ tool: 'Bash', command: `false ${'x'.repeat(400)}` })
   const ui = await $.ui.mount({ ...PANE, props: sized(60, 8), surface: 'terminal', viewport })
   await ui.press({ key: 'retest' })
-  const lines = await paneLines(ui)
+  const lines = await paneText(ui)
   expect(lines.join('\n')).toContain('Pane too small for the whole call; enlarge it.')
   expect(lines.length).toBeLessThanOrEqual(8)
   expect(await ui.find({ key: 'retest-confirm' })).toBeUndefined()
@@ -162,7 +166,7 @@ test('a deny verdict runs nothing and says so', async ($, on) => {
   await ui.press({ key: 'retest-confirm' })
   expect(check.asked).toBe(asked + 1)
   expect(ran).toBe(1)
-  expect((await paneLines(ui)).join('\n')).toContain('Your permission settings deny this call; nothing ran.')
+  expect((await paneText(ui)).join('\n')).toContain('Your permission settings deny this call; nothing ran.')
   expect(await rowKeys(ui)).toHaveLength(1)
   await ui.unmount()
 })
@@ -180,12 +184,12 @@ test('a record from another directory runs nothing and names both', async ($, on
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal', viewport })
   await ui.press({ key: 'retest' })
   // The confirm shows where the call ran.
-  expect((await paneLines(ui)).some((l) => l.trim() === 'in      /mem/other')).toBe(true)
+  expect((await paneText(ui)).some((l) => l.trim() === 'in      /mem/other')).toBe(true)
   const asked = check.asked
   await ui.press({ key: 'retest-confirm' })
   expect(ran).toBe(1)
   expect(check.asked).toBe(asked)
-  expect((await paneLines(ui)).join('\n')).toContain(`Retest runs from /mem/other; this session is in ${CWD}.`)
+  expect((await paneText(ui)).join('\n')).toContain(`Retest runs from /mem/other; this session is in ${CWD}.`)
   await ui.unmount()
 })
 
@@ -213,10 +217,10 @@ test('a passing retest forgets the record, logs retest_cleared and no false posi
   expect(kinds).not.toContain('succeeded')
   expect(kinds).not.toContain('warned')
   // The counter of today's clears shows it.
-  // The band's last tile: its figure over its label.
-  const drawn = await paneLines(ui)
-  const label = drawn.findIndex((l) => l.includes('cleared by retest'))
-  expect(drawn[label - 1]!.trimEnd()).toMatch(/│ 1 +│$/)
+  // The last tile: its figure under its label.
+  const drawn = await paneText(ui)
+  const label = drawn.findIndex((l) => l.includes('CLEARED'))
+  expect(drawn[label + 1]).toMatch(/ 1 by a retest *$/)
   await ui.unmount()
 })
 
@@ -241,8 +245,8 @@ test('a failing retest bumps the count, logs retest_failed, keeps the record, an
   expect(kinds).toContain('retest_failed')
   expect(kinds).not.toContain('warned')
   expect(kinds).not.toContain('same_error')
-  const lines = await paneLines(ui)
-  expect(lines.join('\n')).not.toContain('Just warned')
+  const lines = await paneText(ui)
+  expect(lines.join('\n')).not.toContain('JUST WARNED')
   expect(await rowKeys(ui)).toHaveLength(1)
   await ui.unmount()
 })
@@ -261,7 +265,7 @@ test('a failing retest whose outcome could not be recorded logs no retest_failed
   expect(stored(host).record.count).toBe(1)
   expect(statKinds(host)).not.toContain('retest_failed')
   expect(said).toEqual([])
-  expect((await paneLines(ui)).join('\n')).toContain('The retest ran, but Cassandra could not record its outcome.')
+  expect((await paneText(ui)).join('\n')).toContain('The retest ran, but Cassandra could not record its outcome.')
   await ui.unmount()
 })
 
@@ -283,7 +287,7 @@ test('the retest carries the consent of the press and raises no Just warned card
   await ui.press({ key: 'retest-confirm' })
   expect(seen).toHaveLength(3)
   expect(seen[2]!.consent).toBe(CONSENT)
-  expect((await paneLines(ui)).join('\n')).not.toContain('Just warned')
+  expect((await paneText(ui)).join('\n')).not.toContain('JUST WARNED')
   await ui.unmount()
 })
 
@@ -294,24 +298,23 @@ test('o shows the full output in the open row, wrapped and windowed; a record wi
   await $.tool.call({ tool: 'Bash', command: 'bun test # long output' })
   let ui = await $.ui.mount({ ...PANE, surface: 'terminal', viewport })
   await ui.press({ key: 'full' })
-  let lines = await paneLines(ui)
+  let lines = await paneText(ui)
   expect(lines.length).toBeLessThanOrEqual(30)
-  for (const l of lines) expect([...l].length).toBe(80)
-  const title = lines.findIndex((l) => l.trim() === 'full output')
+  for (const l of lines) expect(cells(l)).toBe(80)
+  const title = lines.findIndex((l) => l.trim() === 'FULL OUTPUT')
   expect(title).toBeGreaterThan(0)
-  expect(lines[title + 1]!.trim()).toBe('')
-  expect(lines[title + 2]).toContain('Exit code 1')
-  expect(lines[title + 3]).toContain('line 1 ')
+  expect(lines[title + 1]).toContain('Exit code 1')
+  expect(lines[title + 2]).toContain('line 1 ')
   expect(lines.join('\n')).toMatch(/lines 1–\d+ of \d+/)
   expect(lines.slice(title).join('\n')).not.toContain('…')
   await ui.press({ key: 'full' })
-  expect((await paneLines(ui)).join('\n')).not.toContain('full output')
+  expect((await paneText(ui)).join('\n')).not.toContain('FULL OUTPUT')
   await ui.unmount()
 
   restore(host, ({ errorFull: _full, ...r }) => r)
   ui = await $.ui.mount({ ...PANE, surface: 'terminal', viewport })
   await ui.press({ key: 'full' })
-  lines = await paneLines(ui)
+  lines = await paneText(ui)
   expect(lines.join('\n')).toContain('The full output was not kept for this record.')
   await ui.unmount()
 })
@@ -350,11 +353,11 @@ test('a search applied on a pane too short for its row still shows and clears wi
 
   const ui = await $.ui.mount({ ...PANE, props: sized(70, 5), surface: 'terminal', viewport })
   expect(await ui.find({ key: 'search' })).toBeUndefined()
-  expect((await paneLines(ui)).join('\n')).toContain('matching bun')
+  expect((await paneText(ui)).join('\n')).toContain('matching bun')
   const clear = (await ui.find({ key: 'search-clear' })) ?? (await ui.find({ key: 'twin:search-clear' }))
   expect(clear?.props.hotkey).toBe('x')
   await ui.press({ key: String(clear!.key) })
-  expect((await paneLines(ui)).join('\n')).not.toContain('matching')
+  expect((await paneText(ui)).join('\n')).not.toContain('matching')
   await ui.unmount()
 })
 
@@ -369,11 +372,11 @@ test('a record rewritten under the same fingerprint after the confirm was drawn 
   await $.tool.call({ tool: 'Bash', command: 'bun test # swapped' })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal', viewport })
   await ui.press({ key: 'retest' })
-  expect((await paneLines(ui)).some((l) => l.includes('run     bun test # swapped'))).toBe(true)
+  expect((await paneText(ui)).some((l) => l.includes('run     bun test # swapped'))).toBe(true)
   // A later failure of the same command with another argument rewrites the record behind the confirm.
   restore(host, (r) => ({ ...r, input: { ...(r.input as object), dangerouslyDisableSandbox: true } }))
   await ui.press({ key: 'retest-confirm' })
   expect(ran).toBe(1)
-  expect((await paneLines(ui)).join('\n')).toContain('The call changed since you confirmed it; nothing ran.')
+  expect((await paneText(ui)).join('\n')).toContain('The call changed since you confirmed it; nothing ran.')
   await ui.unmount()
 })

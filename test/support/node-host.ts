@@ -48,8 +48,10 @@ export const FAKE_ELEMENTS = { Box: 'Box', Text: 'Text', Button: 'Button' } as c
 
 /** The slice of `$` the mod uses beyond `ModHost`. */
 export type NodeHost = ModHost & {
+  config: { list(): Promise<readonly { key: string; value?: unknown }[]> }
   session: {
     id(): Promise<string>
+    version(): Promise<{ version: string }>
     cwd(): Promise<string>
     append(args: { message: { content: Array<{ text: string }> }; agentId?: string }): Promise<{ deny?: string }>
     surfaces(): Promise<readonly string[]>
@@ -122,7 +124,15 @@ export function nodeHost(opts: NodeHostOptions = {}): NodeHost {
         return opts.env ? opts.env[name] : process.env[name]
       },
     },
+    config: {
+      async list() {
+        return [{ key: 'theme', value: 'dark' }]
+      },
+    },
     session: {
+      async version() {
+        return { version: '2.1.358' }
+      },
       async id() {
         return opts.sessionId ?? 's1'
       },

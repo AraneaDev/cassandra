@@ -280,12 +280,13 @@ export async function onPanePress(host: PaneHost, e: PressEvent, drawn: DrawnByS
       case KEY_FORGET_ALL:
         await store.set('notice', null)
         // Nothing to confirm on an empty store.
-        if ((await listRecords(io, await pathsFor(io, cwd))).length > 0) await store.set('confirmAll', true)
-        return done
+        if ((await listRecords(io, await pathsFor(io, cwd))).length === 0) return done
+        await store.set('confirmAll', true)
+        return { ring: KEY_CANCEL }
       case KEY_CANCEL:
         await store.set('notice', null)
         await store.set('confirmAll', false)
-        return done
+        return { ring: KEY_FORGET_ALL }
       case KEY_CONFIRM:
         await confirmForgetAll(host, io, cwd, here)
         return done
@@ -322,15 +323,14 @@ export async function onPanePress(host: PaneHost, e: PressEvent, drawn: DrawnByS
         return done
       // Marks the retest as waiting for its confirm, which shows the whole call.
       case KEY_RETEST:
-        if (here?.retestable) {
-          await store.set('notice', null)
-          await store.set('confirmRetest', here.retestable)
-        }
-        return done
+        if (!here?.retestable) return done
+        await store.set('notice', null)
+        await store.set('confirmRetest', here.retestable)
+        return { ring: KEY_RETEST_CANCEL }
       case KEY_RETEST_CANCEL:
         await store.set('notice', null)
         await store.set('confirmRetest', null)
-        return done
+        return { ring: KEY_RETEST }
       case KEY_RETEST_CONFIRM:
         return await confirmRetest(host, io, here)
       default:

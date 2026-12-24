@@ -3,14 +3,15 @@
  *
  * The model comes from `paneModel`, the layout from `layoutOf` and the lines from
  * `drawPane`, the same three calls the mod makes. `drawPane` returns an element tree;
- * a small `h` shim collects it here, and every Text run becomes a `<tspan>` with its
- * theme colour mapped to a fixed hex, so the image is the pane as it draws rather than a
+ * a small `h` shim collects it here, and every Text run becomes a `<tspan>` in the
+ * colours the pane has in the dark theme, so the image is the pane as it draws rather than a
  * second layout that could drift from it. One `<text xml:space="preserve">` per pane
  * row, monospaced and never reflowed, every row exactly the pane's width.
  *
  * Used by `scripts/readme-images.ts`; see there for the staged demo data.
  */
 import { cells } from '../mod/draw-text.ts'
+import { COLOURS } from '../mod/kit/colours.ts'
 import { layoutOf, type PaneExtras } from '../mod/layout.ts'
 import { drawPane } from '../mod/pane.tsx'
 import type { PaneModel } from '../src/core/pane.ts'
@@ -19,27 +20,17 @@ export const GROUND = '#10151d'
 export const FRAME = '#26303d'
 export const FONT = 'ui-monospace, SFMono-Regular, &#34;SF Mono&#34;, Menlo, Consolas, &#34;DejaVu Sans Mono&#34;, monospace'
 
-/** The Claude Code theme keys the pane draws with, as a dark theme shows them. */
-const THEME: Record<string, string> = {
-  text: '#ece5d5',
-  inactive: '#7a8593',
-  subtle: '#3a4553',
-  suggestion: '#9a8fd0',
-  userMessageBackground: '#1d2633',
-  claude: '#d97757',
-  success: '#7fb3a3',
-  warning: '#d8a13f',
-  error: '#cf6a63',
-  inverseText: '#10151d',
-  composerSidebarBackground: '#171e28',
-}
+/** The colour of plain text in the dark theme. */
+const TEXT = COLOURS.dark.text!
+/** The edge of a block, a quarter of a cell wide: drawn as a rectangle, since fonts leave gaps between the rows. */
+const EDGE = '▎'
 
 const FONT_SIZE = 13
 const LINE_HEIGHT = 19
 const CHAR_WIDTH = FONT_SIZE * 0.6
 const PAD = 22
 
-/** One run of a drawn row: its text and the theme keys it is drawn in. */
+/** One run of a drawn row: its text and the colours it is drawn in. */
 export interface Run { text: string; color?: string; bg?: string; bold?: boolean }
 
 interface Node { type: string; props: Record<string, unknown>; children: unknown[] }
@@ -54,7 +45,7 @@ function tree(model: PaneModel, columns: number, rows: number, extras?: PaneExtr
   g.Fragment = 'Fragment'
   try {
     // The terminal's elements, Input included, so the bar offers Search as it does there.
-    return drawPane({ Box: 'Box', Text: 'Text', Button: 'Button', Input: 'Input' }, model, columns, layoutOf(model, columns, rows, extras)) as Node
+    return drawPane({ Box: 'Box', Text: 'Text', Button: 'Button', Input: 'Input' }, model, columns, layoutOf(model, columns, rows, extras), { set: 'dark', isTerminal: true }) as Node
   } finally {
     g.h = saved.h
     g.Fragment = saved.Fragment
@@ -99,27 +90,11 @@ export function paneRuns(model: PaneModel, columns: number, rows: number, extras
 /** A row as plain text, for checking an image without opening it. */
 export const plain = (runs: Run[]): string => runs.map((r) => r.text).join('')
 
-/** One run's colour and weight as SVG attributes; no colour reads as the theme's text. */
+/** One run's colour and weight as SVG attributes; no colour reads as the pane's text. */
 function paint(r: Run): string {
-  const fill = THEME[r.color ?? 'text'] ?? THEME.text
+  const fill = r.color ?? TEXT
   return r.bold === true ? `fill="${fill}" font-weight="bold"` : `fill="${fill}"`
 }
-
-/** Box-drawing characters as paths in a cell whose top-left corner is (x, y). */
-const BOX: Record<string, (x: number, y: number) => string> = (() => {
-  const w = CHAR_WIDTH
-  const h = LINE_HEIGHT
-  const f = (n: number): string => n.toFixed(1)
-  const mid = (x: number, y: number): [number, number] => [x + w / 2, y + h / 2]
-  return {
-    '─': (x, y) => `M${f(x)} ${f(y + h / 2)}H${f(x + w)}`,
-    '│': (x, y) => `M${f(x + w / 2)} ${f(y)}V${f(y + h)}`,
-    '╭': (x, y) => { const [cx, cy] = mid(x, y); return `M${f(x + w)} ${f(cy)}Q${f(cx)} ${f(cy)} ${f(cx)} ${f(y + h)}` },
-    '╮': (x, y) => { const [cx, cy] = mid(x, y); return `M${f(x)} ${f(cy)}Q${f(cx)} ${f(cy)} ${f(cx)} ${f(y + h)}` },
-    '╰': (x, y) => { const [cx, cy] = mid(x, y); return `M${f(cx)} ${f(y)}Q${f(cx)} ${f(cy)} ${f(x + w)} ${f(cy)}` },
-    '╯': (x, y) => { const [cx, cy] = mid(x, y); return `M${f(cx)} ${f(y)}Q${f(cx)} ${f(cy)} ${f(x)} ${f(cy)}` },
-  }
-})()
 
 /** The pane's rows as an SVG card: grounds as rectangles behind, one `<text>` per row. */
 export function svgOf(lines: Run[][], columns: number): string {
@@ -132,25 +107,23 @@ export function svgOf(lines: Run[][], columns: number): string {
     for (const r of runs) {
       const w = cells(r.text)
       if (r.bg !== undefined && w > 0) {
-        drawn.push(`  <rect x="${(PAD + col * CHAR_WIDTH).toFixed(1)}" y="${top(row)}" width="${(w * CHAR_WIDTH).toFixed(1)}" height="${LINE_HEIGHT}" fill="${THEME[r.bg] ?? GROUND}"/>`)
+        drawn.push(`  <rect x="${(PAD + col * CHAR_WIDTH).toFixed(1)}" y="${top(row)}" width="${(w * CHAR_WIDTH).toFixed(1)}" height="${LINE_HEIGHT}" fill="${r.bg}"/>`)
       }
       col += w
     }
   })
   lines.forEach((runs, row) => {
     // Every character sits on its own cell, as in a terminal: a font whose advance is not
-    // exactly CHAR_WIDTH would otherwise drift text off its ground. Box rules are drawn as
-    // lines in their cells, since a fallback font can draw them wider than a cell.
+    // exactly CHAR_WIDTH would otherwise drift text off its ground.
     let col = 0
     const spans = runs.map((r) => {
       const xs: string[] = []
       let text = ''
       for (const ch of Array.from(r.text)) {
         const x = PAD + col * CHAR_WIDTH
-        const rule = BOX[ch]
-        if (rule !== undefined) drawn.push(`  <path d="${rule(x, top(row))}" fill="none" stroke="${THEME[r.color ?? 'text'] ?? THEME.text}" stroke-width="1"/>`)
+        if (ch === EDGE) drawn.push(`  <rect x="${x.toFixed(1)}" y="${top(row)}" width="${(CHAR_WIDTH / 4).toFixed(1)}" height="${LINE_HEIGHT}" fill="${r.color ?? TEXT}"/>`)
         xs.push(x.toFixed(1))
-        text += rule === undefined ? ch : ' '
+        text += ch === EDGE ? ' ' : ch
         col += cells(ch)
       }
       return `<tspan x="${xs.join(' ')}" ${paint(r)}>${escapeXml(text)}</tspan>`

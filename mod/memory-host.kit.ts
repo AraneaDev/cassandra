@@ -44,7 +44,7 @@ export function memoryHost(on: On, { git = false }: { git?: boolean } = {}): Mem
   const missing = (p: string): Error => new Error(`no such file: ${p}`)
   const h = on as unknown as (event: string, hook: (_$: unknown, e: HostCall) => Promise<unknown>) => void
 
-  mock.env(on, { CASSANDRA_HOME: '/mem/home', HOME: '/mem' })
+  mock.env(on, { CASSANDRA_HOME: '/mem/home', HOME: '/mem', COLORTERM: 'truecolor' })
   h('session.cwd', async () => ({ value: CWD }))
   h('session.id', async () => ({ value: 's1' }))
   h('fs.read', async (_$, e) => {
