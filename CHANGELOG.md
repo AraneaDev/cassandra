@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/AraneaDev/cassandra/compare/v1.2.0...v1.2.1) (2026-12-25)
+
+
+### Fixes
+
+* say how many records are above the list, and line up an opened record ([#101](https://github.com/AraneaDev/cassandra/issues/101)) ([a88b551](https://github.com/AraneaDev/cassandra/commit/a88b551bdb1989f22ea706d00b13d886dd34ac5b))
+
 ## [1.2.0](https://github.com/AraneaDev/cassandra/compare/v1.1.0...v1.2.0) (2026-12-24)
 
 
