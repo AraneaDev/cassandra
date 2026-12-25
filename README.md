@@ -1,25 +1,20 @@
+<!-- aranea-top:start -->
 <div align="center">
 
-# Cassandra
+<h1><picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/banner-light.svg">
+  <img src="docs/media/banner.svg" alt="Cassandra: See why a Claude Code tool call failed." width="100%">
+</picture></h1>
 
-<img src="docs/media/mark.svg" width="56" alt="">
+[Install](#install) · [Documentation](https://cassandra.aranea.dev) · [Tool page](https://aranea.dev/tools/cassandra)
 
-**See why a Claude Code tool call failed.**
-
-[Install](#install) · [Documentation](https://cassandra.aranea.dev/) · [Tool page](https://aranea.dev/tools/cassandra)
-
-[![Release](https://img.shields.io/github/v/release/AraneaDev/cassandra?label=release)](https://github.com/AraneaDev/cassandra/releases)
-[![Tool page](https://img.shields.io/badge/tool%20page-aranea.dev-0b7285)](https://aranea.dev/tools/cassandra)
-[![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/cassandra/ci.yml?label=CI)](https://github.com/AraneaDev/cassandra/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-769%20passing-2b8a3e)](test/)
-[![License](https://img.shields.io/github/license/AraneaDev/cassandra?label=license&color=yellow)](./LICENSE)
-[![Language](https://img.shields.io/github/languages/top/AraneaDev/cassandra)](https://github.com/AraneaDev/cassandra)
-[![Last commit](https://img.shields.io/github/last-commit/AraneaDev/cassandra?label=last%20commit)](https://github.com/AraneaDev/cassandra/commits/main)
-[![Platform](https://img.shields.io/badge/tested%20on-Linux%20%7C%20macOS-364fc7)](https://github.com/AraneaDev/cassandra/actions/workflows/ci.yml)
-[![Conventional Commits](https://img.shields.io/badge/commits-conventional-fe5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
-[![Status](https://img.shields.io/badge/status-released-2b8a3e)](#install)
+[![Release](https://img.shields.io/github/v/release/AraneaDev/cassandra?label=release&labelColor=191d26&color=00744a)](https://github.com/AraneaDev/cassandra/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/cassandra/ci.yml?branch=main&label=CI&labelColor=191d26)](https://github.com/AraneaDev/cassandra/actions/workflows/ci.yml)
+[![Tested on Linux, macOS](https://img.shields.io/badge/tested%20on-Linux%20%7C%20macOS-5b3fe0?labelColor=191d26)](https://github.com/AraneaDev/cassandra/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/AraneaDev/cassandra?label=license&labelColor=191d26&color=5b3fe0)](LICENSE)
 
 </div>
+<!-- aranea-top:end -->
 
 Cassandra remembers failed Bash and MCP calls and permission denials per project. When Claude repeats a matching call and the project appears unchanged, Cassandra shows the earlier error. The classic hook supplies it before execution. The mod adds it to the tool result. Neither blocks the call.
 
@@ -53,4 +48,12 @@ For a text report, use `/cassandra:report` with Bun 1.1+. The [statistics](docs/
 
 [Warning checks](docs/warnings.md) · [Local storage and redaction](docs/storage.md)
 
-[License](LICENSE) · [Changelog](CHANGELOG.md)
+<!-- aranea-end:start -->
+
+---
+
+[Documentation](https://cassandra.aranea.dev) · [Changelog](CHANGELOG.md) · [License](LICENSE)
+
+See the other [Aranea tools](https://aranea.dev/tools).
+
+<!-- aranea-end:end -->
