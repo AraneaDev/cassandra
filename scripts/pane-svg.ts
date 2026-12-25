@@ -16,13 +16,14 @@ import { layoutOf, type PaneExtras } from '../mod/layout.ts'
 import { drawPane } from '../mod/pane.tsx'
 import type { PaneModel } from '../src/core/pane.ts'
 
-export const GROUND = '#10151d'
+/** What stands behind the pane and the CLI's output: the house style's near-black. */
+export const GROUND = '#08090b'
 export const FRAME = '#26303d'
 export const FONT = 'ui-monospace, SFMono-Regular, &#34;SF Mono&#34;, Menlo, Consolas, &#34;DejaVu Sans Mono&#34;, monospace'
 
 /** Claude Code's dark or light theme, and what a terminal in it has behind the pane. */
 export type Theme = 'dark' | 'light'
-const BEHIND = { dark: { ground: GROUND, frame: FRAME }, light: { ground: '#ffffff', frame: '#d0d7de' } }
+const BEHIND = { dark: { ground: GROUND, frame: FRAME }, light: { ground: '#fbfcfd', frame: '#d0d7de' } }
 
 /** The edge of a block, a quarter of a cell wide: drawn as a rectangle, since fonts leave gaps between the rows. */
 const EDGE = '▎'

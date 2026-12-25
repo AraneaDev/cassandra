@@ -404,6 +404,33 @@ describe('drawPane', () => {
     expect(least.texts.at(-1)).toContain('h: keys   Forgot 1.')
   })
 
+  test('records above the window are counted too, so a scrolled list never looks whole', () => {
+    const many = Array.from({ length: 40 }, (_, i) => row(i))
+    const at = (i: number, rows = 30) => draw(model({ rows: many, total: 40, selected: many[i]!.hash }), 70, rows)
+    const middle = at(20)
+    expect(middle.layout.list.start).toBeGreaterThan(0)
+    expect(middle.layout.list.more).toBeGreaterThan(0)
+    expect(middle.texts.some((t) => t.trim() === `${middle.layout.list.start} more ↑   ${middle.layout.list.more} more ↓`)).toBe(true)
+    // Scrolled to its end: only what stands above is left to count.
+    const end = at(39)
+    expect(end.layout.list.more).toBe(0)
+    expect(end.texts.some((t) => t.trim() === `${end.layout.list.start} more ↑`)).toBe(true)
+    // At the top there is nothing above.
+    expect(at(0).texts.some((t) => t.includes('↑'))).toBe(false)
+    // The line takes its row from the list, and the marked record stays in the window.
+    for (const drawn of [middle, end]) expect(drawn.texts.some((t) => t.includes(`bun test case-${drawn === middle ? 20 : 39} `))).toBe(true)
+  })
+
+  test('the values of a compact detail share one column', () => {
+    const { texts, layout } = draw(model({}, { expanded: true }), 120, 12)
+    expect(layout.detail).toBe('compact')
+    const starts = [['why it failed', 'exit 1'], ['would it warn now', 'yes'], ['seen', /\d\d-\d\d \d\d:\d\d/]].map(([label, value]) => {
+      const line = texts.find((t) => t.includes(label as string))!
+      return line.search(value as string | RegExp) - line.indexOf(label as string)
+    })
+    expect(new Set(starts)).toEqual(new Set([19]))
+  })
+
   test('more records below the window end the list with n more ↓; the tightest pane drops it, then the label and the title', () => {
     const many = Array.from({ length: 20 }, (_, i) => row(i))
     const m = model({ rows: many, total: 20 })

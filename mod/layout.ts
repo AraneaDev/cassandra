@@ -204,12 +204,12 @@ function scrolled(model: PaneModel, budget: number): Window {
 }
 
 /**
- * The window for `budget` rows. When records remain below it, the `n more` line takes one
- * of those rows; no line is drawn above the window.
+ * The window for `budget` rows. When records remain above or below it, the `n more` line
+ * that counts them takes one of those rows.
  */
 function windowOf(model: PaneModel, budget: number): Window {
   const whole = scrolled(model, budget)
-  return whole.more > 0 && budget > 1 ? scrolled(model, budget - 1) : whole
+  return (whole.start > 0 || whole.more > 0) && budget > 1 ? scrolled(model, budget - 1) : whole
 }
 
 /**

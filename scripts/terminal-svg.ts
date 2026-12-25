@@ -5,15 +5,15 @@
  * monospaced and never reflows: each line becomes one `<text xml:space="preserve">`,
  * and its coloured runs become `<tspan>`s that share the line's advance and so cannot
  * push a column out of true. The typed command sits above a rule; a section heading
- * is bold, a parenthesised gloss and the `<-` note dim, the rest plain.
+ * is bold, a parenthesised gloss and the `<-` note quiet, the rest plain.
  *
  * Used by `scripts/readme-images.ts`.
  */
+import { COLOURS } from '../mod/kit/colours.ts'
 import { FONT, FRAME, GROUND, escapeXml } from './pane-svg.ts'
 
-const BODY = '#b8c0cb'
-const DIM = '#7a8593'
-const BONE = '#ece5d5'
+const TEXT = COLOURS.dark.text!
+const QUIET = COLOURS.dark.quiet!
 
 const FONT_SIZE = 13
 const LINE_HEIGHT = 19
@@ -24,15 +24,15 @@ interface Part { text: string; fill: string; bold?: boolean }
 
 /** A line of output as coloured parts. */
 function partsOf(line: string): Part[] {
-  if (line !== '' && !line.startsWith(' ')) return [{ text: line, fill: BONE, bold: true }]
+  if (line !== '' && !line.startsWith(' ')) return [{ text: line, fill: TEXT, bold: true }]
   const note = line.search(/ {2}(\(|<-)/)
-  return note < 0 ? [{ text: line, fill: BODY }] : [{ text: line.slice(0, note), fill: BODY }, { text: line.slice(note), fill: DIM }]
+  return note < 0 ? [{ text: line, fill: TEXT }] : [{ text: line.slice(0, note), fill: TEXT }, { text: line.slice(note), fill: QUIET }]
 }
 
 /** `output` as `command` printed it, as an SVG card. */
 export function terminalSvg(command: string, output: string): string {
   const body = output.replace(/\n+$/, '').split('\n')
-  const lines: Part[][] = [[{ text: '$ ', fill: DIM }, { text: command, fill: BONE }], [], ...body.map(partsOf)]
+  const lines: Part[][] = [[{ text: '$ ', fill: QUIET }, { text: command, fill: TEXT }], [], ...body.map(partsOf)]
   const columns = Math.max(...lines.map((p) => p.reduce((n, r) => n + r.text.length, 0)))
   const width = Math.ceil(columns * CHAR_WIDTH + PAD * 2)
   const height = lines.length * LINE_HEIGHT + PAD * 2
