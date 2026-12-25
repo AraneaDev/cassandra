@@ -12,6 +12,7 @@
  */
 import { cells } from '../mod/draw-text.ts'
 import { COLOURS } from '../mod/kit/colours.ts'
+import { joined, placed, rectSvg, type Rect } from '../mod/kit/svg.ts'
 import { layoutOf, type PaneExtras } from '../mod/layout.ts'
 import { drawPane } from '../mod/pane.tsx'
 import type { PaneModel } from '../src/core/pane.ts'
@@ -105,37 +106,30 @@ export function svgOf(lines: Run[][], columns: number, theme: Theme = 'dark'): s
   const height = lines.length * LINE_HEIGHT + PAD * 2
   const top = (row: number): number => PAD + LINE_HEIGHT * row
   const drawn: string[] = []
-  lines.forEach((runs, row) => {
-    let col = 0
-    for (const r of runs) {
-      const w = cells(r.text)
-      if (r.bg !== undefined && w > 0) {
-        drawn.push(`  <rect x="${(PAD + col * CHAR_WIDTH).toFixed(1)}" y="${top(row)}" width="${(w * CHAR_WIDTH).toFixed(1)}" height="${LINE_HEIGHT}" fill="${r.bg}"/>`)
-      }
-      col += w
-    }
-  })
+  const grounds: Rect[] = []
+  const edges: Rect[] = []
+  const ground = (row: number, col: number, width: number, fill: string): Rect => ({ x: PAD + col * CHAR_WIDTH, y: top(row), width: width * CHAR_WIDTH, height: LINE_HEIGHT, fill })
   lines.forEach((runs, row) => {
     // Every character sits on its own cell, as in a terminal: a font whose advance is not
     // exactly CHAR_WIDTH would otherwise drift text off its ground.
     let col = 0
-    const spans = runs.map((r) => {
-      const xs: string[] = []
-      let text = ''
+    const spans = runs.filter((r) => r.text !== '').map((r) => {
+      if (r.bg !== undefined) grounds.push(ground(row, col, cells(r.text), r.bg))
+      let at = col
       for (const ch of Array.from(r.text)) {
-        const x = PAD + col * CHAR_WIDTH
-        if (ch === EDGE) drawn.push(`  <rect x="${x.toFixed(1)}" y="${top(row)}" width="${(CHAR_WIDTH / 4).toFixed(1)}" height="${LINE_HEIGHT}" fill="${r.color ?? COLOURS[theme].text!}"/>`)
-        xs.push(x.toFixed(1))
-        text += ch === EDGE ? ' ' : ch
-        col += cells(ch)
+        if (ch === EDGE) edges.push(ground(row, at, 1 / 4, r.color ?? COLOURS[theme].text!))
+        at += cells(ch)
       }
-      return `<tspan x="${xs.join(' ')}" ${paint(r, theme)}>${escapeXml(text)}</tspan>`
+      const span = `<tspan x="${placed(r.text, PAD + col * CHAR_WIDTH, CHAR_WIDTH)}" ${paint(r, theme)}>${escapeXml(r.text.replaceAll(EDGE, ' '))}</tspan>`
+      col = at
+      return span
     }).join('')
-    drawn.push(`  <text x="${PAD}" y="${top(row) + LINE_HEIGHT - 5}" xml:space="preserve">${spans}</text>`)
+    drawn.push(`  <text y="${top(row) + LINE_HEIGHT - 5}" xml:space="preserve">${spans}</text>`)
   })
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="${FONT}" font-size="${FONT_SIZE}">
   <rect width="${width}" height="${height}" rx="8" fill="${BEHIND[theme].ground}"/>
   <rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="8" fill="none" stroke="${BEHIND[theme].frame}"/>
+${[...joined(grounds), ...joined(edges)].map((r) => `  ${rectSvg(r)}`).join('\n')}
 ${drawn.join('\n')}
 </svg>
 `

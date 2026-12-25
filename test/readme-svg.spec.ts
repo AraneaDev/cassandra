@@ -35,7 +35,9 @@ describe('paneSvg', () => {
       expect(drawn.map(unescape)).toEqual(text.map((l) => l.replaceAll('▎', ' ')))
       const edges = text.join('').match(/▎/g)?.length ?? 0
       expect(edges).toBeGreaterThan(0)
-      expect(svg.match(/<rect [^>]*width="1\.9"/g)?.length ?? 0).toBe(edges)
+      // Edges under each other are one rectangle, so what counts is how many rows they cover.
+      const covered = [...svg.matchAll(/<rect [^>]*width="1\.95" height="(\d+)"/g)].reduce((sum, m) => sum + Number(m[1]) / 19, 0)
+      expect(covered).toBe(edges)
     }
   })
 

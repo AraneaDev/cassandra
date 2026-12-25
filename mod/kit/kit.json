@@ -1,15 +1,17 @@
 {
-  "version": "0.1.0",
+  "version": "0.4.0",
   "outputs": [
-    "pane"
+    "pane",
+    "svg"
   ],
   "imports": "js",
   "files": {
-    "tokens.ts": "8f6d85dd4733de2f5a5fb50b5ec0de9fa388fd2520148ac9c593cbb513256ca1",
-    "colours.ts": "a1d1f6180951a35d1aec105371f20e8dfb1fcf24e80ee81ede1876e78d58204f",
-    "cells.ts": "1cb667817a5d5f8aafa92f75ed3d267bf0733efc8e9e61c990d8101e520d4e44",
-    "parts.ts": "d642d0d4f1b4a76d7638da6ad2c4fe652cd6af67a3400117795af8c64cb5dc2b",
-    "paint.ts": "1e86f278f4cdcebd8e3a60e2e2eb9540eb81c579463472762ca5f19816cd419d",
-    "look.ts": "d3a49c9af1f0ed3fbe4564a07a0dea0eec9a9053b922e024adbd84ca4af0db22"
+    "tokens.ts": "e91bc3d3f6ab3660e39c66092abb821b32800cc28141ef1ff52dd7a33581f9d6",
+    "colours.ts": "c68737de74024eba026dfb4c05a48d4033c87324ddd6dd5914ef0392bd5d9baa",
+    "cells.ts": "261075d73658b0bc43aba961dcd8558b6d366263d58027daecf9ab77d253be9b",
+    "parts.ts": "3bd3776195490c8a711f9a9386100e79bcfe9fdfba8ef8503094ee3b7a96e803",
+    "paint.ts": "109a9b116a31d3371e4ea3d904da68fb77a04b579ee1db16d701b675c92f9b1c",
+    "look.ts": "4e7068cb34a83352c6a50d4d19b3bda8de5f2dc2a58e5714cde842c8419e2450",
+    "svg.ts": "2e5f919178a7a701f5a6ec07dad5c2953f7e9fe3b980e8104b8e4f824fdaf9bd"
   }
 }

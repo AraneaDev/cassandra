@@ -3,13 +3,14 @@
  *
  * The report is space-aligned text whose columns carry meaning, so the card is
  * monospaced and never reflows: each line becomes one `<text xml:space="preserve">`,
- * and its coloured runs become `<tspan>`s that share the line's advance and so cannot
- * push a column out of true. The typed command sits above a rule; a section heading
+ * and its coloured runs become `<tspan>`s whose characters each stand on their own
+ * cell, so no font can push a column out of true. The typed command sits above a rule; a section heading
  * is bold, a parenthesised gloss and the `<-` note quiet, the rest plain.
  *
  * Used by `scripts/readme-images.ts`.
  */
 import { COLOURS } from '../mod/kit/colours.ts'
+import { placed } from '../mod/kit/svg.ts'
 import { FONT, FRAME, GROUND, escapeXml } from './pane-svg.ts'
 
 const TEXT = COLOURS.dark.text!
@@ -37,8 +38,13 @@ export function terminalSvg(command: string, output: string): string {
   const width = Math.ceil(columns * CHAR_WIDTH + PAD * 2)
   const height = lines.length * LINE_HEIGHT + PAD * 2
   const texts = lines.map((parts, i) => {
-    const spans = parts.map((r) => `<tspan fill="${r.fill}"${r.bold === true ? ' font-weight="bold"' : ''}>${escapeXml(r.text)}</tspan>`).join('')
-    return `  <text x="${PAD}" y="${PAD + LINE_HEIGHT * (i + 1) - 5}" xml:space="preserve">${spans}</text>`
+    let at = 0
+    const spans = parts.filter((r) => r.text !== '').map((r) => {
+      const x = placed(r.text, PAD + at * CHAR_WIDTH, CHAR_WIDTH)
+      at += r.text.length
+      return `<tspan x="${x}" fill="${r.fill}"${r.bold === true ? ' font-weight="bold"' : ''}>${escapeXml(r.text)}</tspan>`
+    }).join('')
+    return `  <text y="${PAD + LINE_HEIGHT * (i + 1) - 5}" xml:space="preserve">${spans}</text>`
   })
   // The one piece of chrome: a rule between what was typed and what came back.
   const ruleY = PAD + LINE_HEIGHT + 5
