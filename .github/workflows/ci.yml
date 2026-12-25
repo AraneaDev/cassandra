@@ -53,6 +53,9 @@ jobs:
         if: steps.classify.outputs.docs_only == 'true'
         with:
           node-version: '24'
+      - name: Check the made parts of the README and the site
+        if: steps.classify.outputs.docs_only == 'true'
+        run: node scripts/check-doc-kit.mjs
       - name: Build and verify the documentation
         if: steps.classify.outputs.docs_only == 'true'
         run: |
@@ -103,7 +106,7 @@ jobs:
         if: needs.docs-scope.outputs.docs_only != 'true'
         run: bun install --frozen-lockfile
 
-      - name: Check that the UI kit was not changed here
+      - name: Check that the UI kit and the doc-kit were not changed here
         if: needs.docs-scope.outputs.docs_only != 'true'
         run: bun run check:kit
 
