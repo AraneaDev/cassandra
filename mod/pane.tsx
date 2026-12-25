@@ -272,6 +272,7 @@ function recordCells(f: Frame, r: PaneRow): Cells {
 const exitCells = (d: PaneDetail): Cells => (d.exitCode === null ? [] : [{ text: `exit ${d.exitCode}`, tone: 'wrong', bold: true }, { text: '  ' }])
 const reasonCell = (d: PaneDetail): Seg => (d.reason === null ? { text: '(no output captured)', tone: 'quiet' } : { text: d.reason, tone: 'wrong' })
 const warnsCell = (d: PaneDetail): Seg => (d.warnsNow ? { text: 'yes', tone: 'wrong', bold: true } : { text: 'no', tone: 'good', bold: true })
+const seenLast = (d: PaneDetail): string => `${stamp(d.lastSeen)} · ${plural(d.tries, 'try', 'tries')}`
 const seenText = (d: PaneDetail): string => {
   const span = d.firstSeen === d.lastSeen ? stamp(d.lastSeen) : `${stamp(d.firstSeen)} → ${stamp(d.lastSeen)}`
   return `${span} · ${plural(d.tries, 'try', 'tries')}`
@@ -285,10 +286,13 @@ const seenText = (d: PaneDetail): string => {
 function detailLines(f: Frame, d: PaneDetail, size: 'full' | 'compact'): Line[] {
   const lw = 19
   if (size === 'compact') {
+    // The session shares the line: where both do not fit, the time it was first seen gives way.
+    const session: Cells = [{ text: '  session  ', tone: 'quiet' }, { text: d.session }]
+    const isWhole = lw + cells(seenText(d)) + sizeOf(session) <= f.room - FULL_INDENT_CELLS
     return [
       opened(f, 'detail-why', field('why it failed', lw, [...exitCells(d), reasonCell(d)])),
       opened(f, 'detail-warns', field('would it warn now', lw, [warnsCell(d), { text: ` · now ${d.evidenceNow}` }])),
-      opened(f, 'detail-seen', [...field('seen', 6, [{ text: seenText(d) }]), { text: '  ' }, ...field('session', 9, [{ text: d.session }])]),
+      opened(f, 'detail-seen', field('seen', lw, [{ text: isWhole ? seenText(d) : seenLast(d) }, ...session])),
     ]
   }
   const air = (key: string): Line[] => (f.roomy ? [opened(f, key, [])] : [])
@@ -353,9 +357,9 @@ function listTitle(f: Frame, model: PaneModel, layout: PaneLayout): Line {
 
 /**
  * The list: the layout's window onto the rows, each day group under its label with a blank
- * line between groups, the marked row lit and opened in place when expanded, and `n more ↓`
- * when records follow. Never more than the layout's rows: on the tightest pane the first
- * label goes, then the more line.
+ * line between groups, the marked row lit and opened in place when expanded, and `n more ↑`
+ * and `n more ↓` on its last line when records stand above and below. Never more than the
+ * layout's rows: on the tightest pane the first label goes, then the more line.
  */
 function listLines(f: Frame, model: PaneModel, layout: PaneLayout): Line[] {
   const { start, count, more, rows } = layout.list
@@ -367,7 +371,7 @@ function listLines(f: Frame, model: PaneModel, layout: PaneLayout): Line[] {
   const cost = (labels: boolean, moreLine: boolean): number =>
     shown.reduce((n, r, i) => n + 1 + (i === 0 ? (labels ? 1 : 0) : r.group === shown[i - 1]!.group ? 0 : 2), 0) + (moreLine ? 1 : 0)
   let firstLabel = true
-  let moreLine = more > 0
+  let moreLine = start > 0 || more > 0
   if (cost(firstLabel, moreLine) > rows) firstLabel = false
   if (cost(firstLabel, moreLine) > rows) moreLine = false
   const open = model.view.expanded && layout.detail !== 'none' && model.detail !== null
@@ -384,7 +388,10 @@ function listLines(f: Frame, model: PaneModel, layout: PaneLayout): Line[] {
       if (layout.full !== null) out.push(...fullLines(f, layout.full))
     })
   }
-  if (moreLine) out.push(inside('more', [{ text: `${more} more ↓`, tone: 'quiet' }]))
+  if (moreLine) {
+    const hidden = [...(start > 0 ? [`${start} more ↑`] : []), ...(more > 0 ? [`${more} more ↓`] : [])]
+    out.push(inside('more', [{ text: hidden.join('   '), tone: 'quiet' }]))
+  }
   return out
 }
 

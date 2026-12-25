@@ -1037,8 +1037,9 @@ test('the window follows the selection: newer records push it down, and forget s
   expect(before).toHaveLength(2)
   await press(before[1]!)
   await seedFailure('make')
-  // The newest record goes above the window; the selected row stays in it.
-  expect(shownRows(await sized(two))).toEqual(before)
+  // The newest record goes above the window; the selected row stays in it, and the line that
+  // counts what is above takes the other row.
+  expect(shownRows(await sized(two))).toEqual([before[1]!])
   await press('forget')
   const left = (await remembered()).map((r) => `row:${r.hash}`)
   expect(left).not.toContain(before[1])
